@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { X, Plus, Trash2, Edit2, Bold, Eye, EyeOff } from "lucide-react";
 import { useApp } from "../store";
+import { crossContactSeverityIndex } from "../utils/crossContact";
 
 interface CardSection {
   id: string;
@@ -573,20 +574,17 @@ function parseSafeFoodTags(content: string): string[] {
     .filter(Boolean);
 }
 
-// Helper function to generate cross-contamination text based on profile
-function getCrossContaminationText(level: number): string {
-  switch (level) {
-    case 0: // Very strict
-      return "I have SEVERE reactions to gluten. Even trace amounts from shared surfaces, utensils, or airborne flour can make me extremely ill. I need dedicated gluten-free preparation area, separate cookware, and fresh gloves.";
-    case 1: // Strict
-      return "Cross-contact is dangerous for me. Please use clean surfaces, separate utensils, fresh gloves, and avoid shared fryers or cutting boards. Even crumbs can trigger severe symptoms.";
-    case 2: // Moderate
-      return "Please take care to avoid cross-contact. Use clean utensils and surfaces when preparing my food. Shared fryers should be avoided.";
-    case 3: // Flexible
-      return "I prefer to avoid cross-contact when possible. Please wipe down surfaces and use clean utensils if convenient.";
-    case 4: // Very flexible
-      return "Minor cross-contact is okay for me, but I still cannot eat foods with gluten as a direct ingredient.";
-    default:
-      return "Cross-contamination is dangerous for me. Please use clean surfaces and utensils.";
-  }
+// Ordered by SEVERITY: 0 (most severe warning) → 4 (most flexible note).
+// Indexed via crossContactSeverityIndex(), which translates from the
+// profile's onboarding scale (0 = rather not say … 4 = very strict).
+const crossContaminationTexts = [
+  "I have SEVERE reactions to gluten. Even trace amounts from shared surfaces, utensils, or airborne flour can make me extremely ill. I need dedicated gluten-free preparation area, separate cookware, and fresh gloves.",
+  "Cross-contact is dangerous for me. Please use clean surfaces, separate utensils, fresh gloves, and avoid shared fryers or cutting boards. Even crumbs can trigger severe symptoms.",
+  "Please take care to avoid cross-contact. Use clean utensils and surfaces when preparing my food. Shared fryers should be avoided.",
+  "I prefer to avoid cross-contact when possible. Please wipe down surfaces and use clean utensils if convenient.",
+  "Minor cross-contact is okay for me, but I still cannot eat foods with gluten as a direct ingredient.",
+];
+
+function getCrossContaminationText(profileLevel: number): string {
+  return crossContaminationTexts[crossContactSeverityIndex(profileLevel)];
 }

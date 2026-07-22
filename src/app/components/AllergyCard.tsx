@@ -9,6 +9,7 @@ import {
   Edit2,
 } from "lucide-react";
 import { useApp } from "../store";
+import { crossContactSeverityIndex } from "../utils/crossContact";
 
 // Mock translation function - Replace with real API call
 async function translateText(text: string, targetLang: string): Promise<string> {
@@ -36,7 +37,9 @@ interface TranslationEntry {
     can: string;
     canList: string;
   };
-  crossContamination: string[]; // 5 levels: 0 (very strict) → 4 (very flexible)
+  // Ordered by SEVERITY: 0 (most severe warning) → 4 (most flexible note).
+  // Never index with the raw profile value — use crossContactSeverityIndex().
+  crossContamination: string[];
 }
 
 const translations: Record<string, TranslationEntry> = {
@@ -237,12 +240,11 @@ export function AllergyCard({ onClose }: { onClose?: () => void } = {}) {
     { bg: "#F5EFE8", border: "#b79b7b" },
     { bg: "#F4F4F4", border: "#A6A6A6" },
   ];
-  const crossTint =
-    severityTints[Math.max(0, Math.min(4, profile.crossContamination))];
+  const crossLevel = crossContactSeverityIndex(profile.crossContamination);
+  const crossTint = severityTints[crossLevel];
   const dangerTint = severityTints[0];
   const safeTint = { bg: "#EEF3E8", border: "#525a3f" };
 
-  const crossLevel = Math.max(0, Math.min(4, profile.crossContamination));
   const crossContaminationText = t.crossContamination[crossLevel];
   const crossContaminationEnglish = translations.en.crossContamination[crossLevel];
 
