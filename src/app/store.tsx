@@ -290,7 +290,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const kept = [...trips, ...scanHistory].map((x) => x.id);
       const isSamePerson =
         JSON.stringify(other?.profile) === JSON.stringify(profile) ||
-        (profile.name && other?.profile.name === profile.name && theirs.length > 0); // a name alone isn't proof
+        // A name alone isn't proof, and everyone gets the sample trips, "1" and "2".
+        (profile.name && other?.profile.name === profile.name && theirs.some((x) => !["1", "2"].includes(x.id)));
       const isOwn = isSamePerson && theirs.every((x) => kept.includes(x.id));
       if (other && !isOwn && !window.confirm(`This device can only keep one signed-out account. Signing out will replace the one saved for ${other.profile.name || "someone else"}. Sign out anyway?`)) return false;
       try {

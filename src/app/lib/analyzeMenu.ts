@@ -177,7 +177,7 @@ function normalizeItem(raw: unknown, listedAsSafe: boolean, id: number, avoidsCo
   const desc = (Array.isArray(row.desc) ? row.desc : [row.desc]).map(str).filter(Boolean).join(", ");
   const isSuspect =
     isUsuallyGluten(name, desc, around) ||
-    [name, desc].some((text) => namesGluten(text) || (avoidsContact && SHARED_COOKING.test(text)));
+    [name, desc].some((text, i) => namesGluten(text, i === 0) || (avoidsContact && SHARED_COOKING.test(text)));
   // When the answer contradicts itself, the more cautious reading wins. A dish
   // is Low Risk only if it has a name and is listed and tagged that way with
   // nothing to ask and no gluten in its description.
