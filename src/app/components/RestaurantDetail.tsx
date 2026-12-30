@@ -123,7 +123,7 @@ Best regards`;
         </Section>
       </div>
 
-      {/* Fixed bottom action buttons - matching AllergyCard layout */}
+      {/* Fixed bottom action buttons */}
       <div className="border-t border-[#dbcdbd] px-4 py-3 space-y-3 bg-white">
         {/* Primary button - Allergy Card */}
         <button

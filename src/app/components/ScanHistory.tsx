@@ -1,5 +1,7 @@
 import { useNavigate } from "react-router";
 import { ArrowLeft, ChevronRight, Clock } from "lucide-react";
+import { useGoBack } from "../hooks/useGoBack";
+import { openSavedScan } from "../lib/analyzeMenu";
 import { useApp, type ScanHistoryEntry } from "../store";
 import { BottomTabs } from "./BottomTabs";
 
@@ -10,6 +12,11 @@ function formatDate(iso: string) {
 
 function HistoryRow({ entry }: { entry: ScanHistoryEntry }) {
   const nav = useNavigate();
+  // Counted from what opening the scan will show, not from the totals saved with it.
+  const scan = openSavedScan(entry.results);
+  const lowRisk = scan?.safe.length ?? 0;
+  const askFirst = scan?.caution.filter((i) => i.tag === "Ask First").length ?? 0;
+  const avoid = scan?.caution.filter((i) => i.tag === "High Risk").length ?? 0;
 
   return (
     <button
@@ -30,19 +37,19 @@ function HistoryRow({ entry }: { entry: ScanHistoryEntry }) {
           {entry.cuisine ? ` · ${entry.cuisine}` : ""}
         </p>
         <div className="flex items-center gap-2 mt-1.5">
-          {entry.safeCount > 0 && (
+          {lowRisk > 0 && (
             <span className="text-[12px] px-2 py-0.5 rounded-full bg-[#e8f0dc] text-[#3d5a1e]" style={{ fontWeight: 500 }}>
-              {entry.safeCount} safe
+              {lowRisk} low risk
             </span>
           )}
-          {entry.cautionCount > 0 && (
-            <span className="text-[12px] px-2 py-0.5 rounded-full bg-[#FFF3D0] text-[#92700c]" style={{ fontWeight: 500 }}>
-              {entry.cautionCount} risky
+          {askFirst > 0 && (
+            <span className="text-[12px] px-2 py-0.5 rounded-full bg-[#FFF3D0] text-[#6b5530]" style={{ fontWeight: 500 }}>
+              {askFirst} ask first
             </span>
           )}
-          {entry.avoidCount > 0 && (
+          {avoid > 0 && (
             <span className="text-[12px] px-2 py-0.5 rounded-full bg-[#FFE0E0] text-[#9b1c1c]" style={{ fontWeight: 500 }}>
-              {entry.avoidCount} avoid
+              {avoid} avoid
             </span>
           )}
         </div>
@@ -53,7 +60,7 @@ function HistoryRow({ entry }: { entry: ScanHistoryEntry }) {
 }
 
 export function ScanHistory() {
-  const nav = useNavigate();
+  const goBack = useGoBack("/profile");
   const { scanHistory } = useApp();
 
   return (
@@ -61,8 +68,9 @@ export function ScanHistory() {
       {/* Header */}
       <div className="flex items-center gap-3 px-4 pt-6 pb-4">
         <button
-          onClick={() => nav(-1)}
-          className="p-1.5 rounded-full hover:bg-[#FCF5E8] transition-colors"
+          onClick={goBack}
+          aria-label="Back"
+          className="w-11 h-11 -ml-2 flex items-center justify-center rounded-full hover:bg-[#FCF5E8] transition-colors"
         >
           <ArrowLeft size={22} className="text-[#100d09]" />
         </button>
@@ -74,12 +82,12 @@ export function ScanHistory() {
       {/* List */}
       <div className="flex-1 overflow-y-auto px-4 pb-24">
         {scanHistory.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center gap-2 opacity-60">
+          <div className="flex flex-col items-center justify-center h-full text-center gap-2">
             <Clock size={40} className="text-[#A6A6A6]" />
             <p className="text-[15px] text-[#846848]" style={{ fontWeight: 500 }}>
               No scanned menus yet
             </p>
-            <p className="text-[13px] text-[#A6A6A6]">
+            <p className="text-[13px] text-[#846848]">
               Scan a restaurant menu to see it here
             </p>
           </div>

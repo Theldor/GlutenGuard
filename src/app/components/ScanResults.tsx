@@ -1,60 +1,28 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useKeyboardOffset } from "../hooks/useKeyboardOffset";
 import { useNavigate, useLocation } from "react-router";
-import { ArrowLeft, ChevronDown, ChevronUp, Wallet, MessageCircle, ImagePlus, Loader2, Send, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Wallet, MessageCircle, ImagePlus, Loader2, Send, X, Camera } from "lucide-react";
 import { BottomTabs } from "./BottomTabs";
 import { AllergyCard } from "./AllergyCard";
+import { SlideUpModal } from "./SlideUpModal";
+import { useGoBack } from "../hooks/useGoBack";
 import { useApp } from "../store";
 import { buildSystemPrompt } from "../utils/profileContext";
-import type { AnalysisResult, AnalyzedMenuItem } from "@/app/lib/analyzeMenu";
-
-// ─── Mock data ────────────────────────────────────────────────────────────────
-const MOCK_RESULTS: AnalysisResult = {
-  restaurant: "Osteria Francescana",
-  cuisine: "Italian",
-  banner: "This restaurant has a gluten-free menu. 4 celiac reviews available.",
-  safe: [
-    { id: 1, name: "Grilled Branzino",   price: "$28", desc: "White fish, lemon, olive oil",                tag: "Low Risk",  ask: null },
-    { id: 2, name: "Caprese Salad",      price: "$14", desc: "Fresh mozzarella, tomato, basil",             tag: "Low Risk",  ask: null },
-    { id: 3, name: "Risotto ai Funghi",  price: "$24", desc: "Arborio rice, mushrooms, parmesan",           tag: "Low Risk",  ask: "Is the broth gluten-free?" },
-    { id: 4, name: "Grilled Vegetables", price: "$12", desc: "Seasonal vegetables, olive oil",              tag: "Low Risk",  ask: null },
-  ],
-  caution: [
-    { id: 5,  name: "Bruschetta",           price: "$10", desc: "Tomatoes, basil, garlic",           tag: "Ask First", ask: "May offer GF bread — ask the server" },
-    { id: 6,  name: "Minestrone Soup",      price: "$9",  desc: "Vegetables, beans, tomato broth",   tag: "Ask First", ask: "Ask if it contains pasta or shared pot" },
-    { id: 7,  name: "Panna Cotta",          price: "$11", desc: "Cream, vanilla, berry sauce",        tag: "Ask First", ask: "Ask if served with a biscuit garnish" },
-    { id: 8,  name: "Spaghetti Carbonara",  price: "$22", desc: "Eggs, pancetta, pecorino",           tag: "High Risk", ask: "Contains wheat pasta" },
-    { id: 9,  name: "Tiramisu",             price: "$12", desc: "Mascarpone, espresso, cocoa",        tag: "High Risk", ask: "Ladyfinger cookies contain wheat flour" },
-    { id: 10, name: "Focaccia Bread",       price: "$6",  desc: "Olive oil, rosemary, sea salt",      tag: "High Risk", ask: "Made with wheat flour" },
-    { id: 11, name: "Penne Arrabbiata",     price: "$20", desc: "Tomato, garlic, chili",              tag: "High Risk", ask: "Contains wheat pasta" },
-    { id: 12, name: "Breaded Veal Cutlet",  price: "$32", desc: "Veal, lemon, arugula",               tag: "High Risk", ask: "Coated in wheat breadcrumbs" },
-  ],
-  menuOrder: [
-    { type: "heading", text: "Antipasti" },
-    { type: "item", id: 2 },
-    { type: "item", id: 5 },
-    { type: "heading", text: "Soups" },
-    { type: "item", id: 6 },
-    { type: "heading", text: "Mains" },
-    { type: "item", id: 1 },
-    { type: "item", id: 8 },
-    { type: "item", id: 11 },
-    { type: "item", id: 12 },
-    { type: "item", id: 3 },
-    { type: "heading", text: "Sides" },
-    { type: "item", id: 4 },
-    { type: "item", id: 10 },
-    { type: "heading", text: "Desserts" },
-    { type: "item", id: 7 },
-    { type: "item", id: 9 },
-  ],
-};
+import {
+  hasKnownCondition,
+  openSavedScan,
+  outdatedReason,
+  profileAssumptions,
+  type AnalysisResult,
+  type AnalyzedMenuItem,
+} from "@/app/lib/analyzeMenu";
+import { chatCompletion } from "@/app/lib/openai";
 
 // ─── Tag badge ────────────────────────────────────────────────────────────────
 function Tag({ tag }: { tag: AnalyzedMenuItem["tag"] }) {
   const map: Record<string, { bg: string; color: string; label: string }> = {
-    "Low Risk":  { bg: "#e7eae1", color: "#6d7854", label: "Low Risk" },
-    "Ask First": { bg: "#fef4cd", color: "#967903", label: "Ask First" },
+    "Low Risk":  { bg: "#e7eae1", color: "#525a3f", label: "Low Risk" },
+    "Ask First": { bg: "#fef4cd", color: "#6b5530", label: "Ask First" },
     "High Risk": { bg: "#FFF1F1", color: "#DA1E28", label: "Avoid" },
   };
   const s = map[tag] ?? map["Ask First"];
@@ -80,7 +48,7 @@ function MenuItem({ item }: { item: AnalyzedMenuItem }) {
           </div>
           <p className="text-[12px] text-[#846848]">{item.desc}</p>
           {item.ask && (
-            <p className="text-[12px] text-[#967903] mt-0.5">
+            <p className="text-[14px] text-[#6b5530] mt-0.5">
               {item.tag === "High Risk" ? `Contains: ${item.ask}` : `Ask: ${item.ask}`}
             </p>
           )}
@@ -106,6 +74,7 @@ function AccordionSection({
     <div className="mb-3 border border-[#dbcdbd] rounded-2xl overflow-hidden">
       <button
         onClick={toggle}
+        aria-expanded={open}
         className="w-full flex items-center justify-between px-4 py-4 text-left bg-white hover:bg-[#FCF5E8]"
       >
         <div className="flex items-center gap-2">
@@ -116,64 +85,129 @@ function AccordionSection({
         </div>
         {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
       </button>
-      {open && <div className="bg-[#FCFCFC] px-4 py-2">{children}</div>}
+      {open && (
+        <div className="bg-[#FCFCFC] px-4 py-2">
+          {count > 0 ? children : <p className="text-[13px] text-[#846848] py-2">Nothing on this menu.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── AI caveat ────────────────────────────────────────────────────────────────
+const AI_CAVEAT = "AI can misread a menu, and it can't see the kitchen. Low Risk doesn't mean safe. Check with staff before you order.";
+
+// ─── No scan to show ──────────────────────────────────────────────────────────
+function NoResults() {
+  const nav = useNavigate();
+  const { scanHistory } = useApp();
+  return (
+    <div className="flex flex-col h-full bg-white">
+      <div className="flex-1 flex flex-col items-center justify-center px-8 text-center">
+        <Camera size={40} className="text-[#846848] mb-4" />
+        <h1 className="text-[20px] text-[#100d09] mb-2" style={{ fontWeight: 600 }}>No scan to show</h1>
+        <p className="text-[14px] text-[#423424] mb-6">Scan a menu and your results will appear here.</p>
+        <button
+          onClick={() => nav("/scan")}
+          className="w-full max-w-[260px] py-3 rounded-lg bg-[#525a3f] text-white text-[15px]"
+          style={{ fontWeight: 500 }}
+        >
+          Scan a menu
+        </button>
+        {scanHistory.length > 0 && (
+          <button onClick={() => nav("/scan/history")} className="w-full max-w-[260px] py-3 text-[#525a3f] text-[15px]">
+            See past scans
+          </button>
+        )}
+      </div>
+      <BottomTabs />
     </div>
   );
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
 export function ScanResults() {
-  const nav = useNavigate();
   const location = useLocation();
-  const { profile, setLastScanResults, addScanHistory } = useApp();
-  const results: AnalysisResult = location.state?.results ?? MOCK_RESULTS;
-  const userNote: string = location.state?.note ?? "";
-  const fromHistory = Boolean(location.state?.fromHistory);
+  const { scanHistory } = useApp();
+  const results = useMemo(() => openSavedScan(location.state?.results), [location.state]);
+  // The browser's history outlives a sign-out, so this could be the last person's scan.
+  const isOwn = useMemo(() => {
+    const text = JSON.stringify(location.state?.results);
+    return scanHistory.some((entry) => JSON.stringify(entry.results) === text);
+  }, [location.state, scanHistory]);
+  if (!results || !isOwn) return <NoResults />;
+  return (
+    <Results
+      key={location.key}
+      results={results}
+      rawResults={location.state.results}
+      fromHistory={Boolean(location.state?.fromHistory)}
+      fromReview={Boolean(location.state?.fromReview)}
+    />
+  );
+}
 
-  const [openSection, setOpenSection] = useState<number>(0);
+function Results({
+  results,
+  rawResults,
+  fromHistory,
+  fromReview,
+}: {
+  results: AnalysisResult;
+  /** As the scan stored it, to tell which scan this is. */
+  rawResults: unknown;
+  fromHistory: boolean;
+  /** Opened straight after a scan, so the camera is the page before this one. */
+  fromReview: boolean;
+}) {
+  const nav = useNavigate();
+  const { profile, setLastScanResults, setScanDrafts } = useApp();
+
   const [sortByOriginal, setSortByOriginal] = useState(false);
   const [showChat, setShowChat] = useState(false);
   const [showAllergyCard, setShowAllergyCard] = useState(false);
 
+  // A reload or Forward can land on the history entry of a sheet that is no
+  // longer open. Step off it, so the next Back isn't wasted there.
+  const sheetOpen = useRef(false);
+  sheetOpen.current = showChat || showAllergyCard;
   useEffect(() => {
-    setLastScanResults(results);
-  }, [results, setLastScanResults]);
+    const leaveClosedSheet = () => {
+      if (window.history.state?.sheet && !sheetOpen.current) window.history.back();
+    };
+    leaveClosedSheet();
+    window.addEventListener("popstate", leaveClosedSheet);
+    return () => window.removeEventListener("popstate", leaveClosedSheet);
+  }, []);
 
-  const savedRef = useRef(false);
+  // Lets the Scan tab return to this scan, which is no longer waiting to be opened.
   useEffect(() => {
-    if (savedRef.current || !location.state?.results || fromHistory) return;
-    savedRef.current = true;
-    const avoid = results.caution.filter((i) => i.tag === "High Risk");
-    const ask = results.caution.filter((i) => i.tag === "Ask First");
-    addScanHistory({
-      id: `scan-${Date.now()}`,
-      scannedAt: new Date().toISOString(),
-      restaurant: results.restaurant,
-      cuisine: results.cuisine,
-      safeCount: results.safe.length,
-      cautionCount: ask.length,
-      avoidCount: avoid.length,
-      results,
-    });
-  }, [results, location.state, addScanHistory, fromHistory]);
+    if (fromHistory) return;
+    setLastScanResults(rawResults);
+    setScanDrafts((prev) => prev.map((d) => (d.results === rawResults ? { ...d, opened: true } : d)));
+  }, [results, fromHistory]);
 
+  const backToHistory = useGoBack("/scan/history");
+  const backToCamera = useGoBack("/scan");
   const handleBack = () => {
-    if (fromHistory) {
-      nav("/scan/history");
-      return;
-    }
+    if (fromHistory) return backToHistory();
     setLastScanResults(null);
-    nav("/scan");
+    if (fromReview) return backToCamera();
+    // Replaced, so Back on the camera doesn't return to the scan just closed.
+    nav("/scan", { replace: true });
   };
 
-  const hasProfile =
-    profile.condition.length > 0 ||
-    profile.customBlockedIngredients.length > 0 ||
-    profile.additionalRestrictions.length > 0 ||
-    !!profile.otherDietaryPreferences;
+  const outdated = outdatedReason(results, profile);
+  // "Other" and "I'd rather not say" are answers, so don't say nothing was answered.
+  const answered = profile.condition.length > 0;
 
   const askFirst = results.caution.filter((i) => i.tag === "Ask First");
   const avoid    = results.caution.filter((i) => i.tag === "High Risk");
+
+  // Open the first group that has something in it.
+  const [openSection, setOpenSection] = useState<number>(() =>
+    Math.max(0, [results.safe, askFirst, avoid].findIndex((group) => group.length > 0)),
+  );
 
   const itemById = new Map<number, AnalyzedMenuItem>(
     [...results.safe, ...results.caution].map((i) => [i.id, i]),
@@ -184,155 +218,168 @@ export function ScanResults() {
 
   return (
     <div className="flex flex-col h-full bg-white">
-      {/* Fixed header — back + restaurant name only */}
-      <div className="px-4 pt-4 pb-2 shrink-0">
-        <button
-          onClick={handleBack}
-          className="flex items-center justify-center w-8 h-8 mb-2"
-        >
-          <ArrowLeft size={20} />
-        </button>
+      <div className="flex-1 min-h-0 flex flex-col overflow-auto">
+        {/* Fixed header — back + restaurant name only */}
+        <div className="px-4 pt-4 pb-2 shrink-0">
+          <button
+            onClick={handleBack}
+            aria-label="Back"
+            className="flex items-center justify-center w-11 h-11 -ml-3 -mt-1"
+          >
+            <ArrowLeft size={20} />
+          </button>
 
-        <p className="text-[13px] font-semibold text-[#846848] uppercase tracking-wide mb-0.5">
-          Scanned Results
-        </p>
-        <div className="flex items-center gap-2 flex-wrap">
-          <h2 className="text-[#100d09] text-[22px]" style={{ fontWeight: 700 }}>{results.restaurant}</h2>
-          <span className="px-2 py-0.5 rounded text-[13px] bg-[#f3f5f0] text-[#525a3f]">
-            {results.cuisine}
-          </span>
-        </div>
-
-        {/* Display order — fixed under restaurant on mobile only */}
-        <div className="mt-3 flex items-center justify-between md:hidden">
-          <span className="text-[13px] text-[#423424]">Display order:</span>
-          <div className="flex gap-1 bg-white rounded-md p-0.5 border border-[#dbcdbd]">
-            {(["By Safety", "Menu Order"] as const).map((label, i) => (
-              <button
-                key={`mobile-${label}`}
-                type="button"
-                onClick={() => setSortByOriginal(i === 1)}
-                className={`px-3 py-1 rounded text-[12px] transition-colors ${
-                  sortByOriginal === (i === 1)
-                    ? "bg-[#525a3f] text-white"
-                    : "text-[#423424]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <p className="text-[13px] font-semibold text-[#846848] uppercase tracking-wide mb-0.5">
+            Scanned Results
+          </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-[#100d09] text-[22px]" style={{ fontWeight: 700 }}>{results.restaurant}</h1>
+            {results.cuisine && (
+              <span className="px-2 py-0.5 rounded text-[13px] bg-[#f3f5f0] text-[#525a3f]">
+                {results.cuisine}
+              </span>
+            )}
           </div>
-        </div>
-      </div>
 
-      {/* Scrollable content */}
-      <div className="flex-1 overflow-auto px-4 pb-3">
-        {/* Profile banner */}
-        {!hasProfile && (
-          <div className="bg-[#FFF8ED] border border-[#E8D5B0] rounded-lg p-3 mb-2">
-            <p className="text-[13px] text-[#6b5530] leading-snug">
-              Results are generic because you haven't set up your dietary profile yet.{" "}
-              <button
-                type="button"
-                onClick={() => nav("/profile")}
-                className="text-[13px] leading-snug underline font-medium text-[#525a3f] align-baseline"
-              >
-                Set up my profile
-              </button>{" "}
-              for personalized safety ratings.
-            </p>
-          </div>
-        )}
-
-        <div className="bg-[#f3f5f0] border border-[#b8c0a5] rounded-lg p-3 mb-3">
-          <p className="text-[13px] text-[#373c2a]">{results.banner}</p>
-        </div>
-
-        {/* Display order — scrollable on md+ only (mobile uses fixed header row) */}
-        <div className="hidden md:flex items-center justify-between mb-3">
-          <span className="text-[13px] text-[#423424]">Display order:</span>
-          <div className="flex gap-1 bg-white rounded-md p-0.5 border border-[#dbcdbd]">
-            {(["By Safety", "Menu Order"] as const).map((label, i) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setSortByOriginal(i === 1)}
-                className={`px-3 py-1 rounded text-[12px] transition-colors ${
-                  sortByOriginal === (i === 1)
-                    ? "bg-[#525a3f] text-white"
-                    : "text-[#423424]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {sortByOriginal ? (
-          /* ── Menu Order view ── */
-          <div className="border border-[#dbcdbd] rounded-2xl overflow-hidden bg-[#FCFCFC]">
-            <div className="space-y-3 px-4 py-3">
-              {(results.menuOrder && results.menuOrder.length > 0
-                ? results.menuOrder
-                : [...results.safe, ...results.caution].map((i) => ({ type: "item" as const, id: i.id }))
-              ).map((entry, idx) => {
-                if (entry.type === "heading") {
-                  return (
-                    <p
-                      key={`h-${idx}`}
-                      className="text-[13px] text-[#846848] pt-2 first:pt-0"
-                      style={{ fontWeight: 600 }}
-                    >
-                      {entry.text}
-                    </p>
-                  );
-                }
-                const item = itemById.get(entry.id!);
-                if (!item) return null;
-                return <MenuItem key={item.id} item={item} />;
-              })}
+          {/* Display order — fixed under restaurant on mobile only */}
+          <div className="mt-3 flex items-center justify-between md:hidden">
+            <span className="text-[13px] text-[#423424]">Display order:</span>
+            <div className="flex gap-1 bg-white rounded-md p-0.5 border border-[#dbcdbd]">
+              {(["By Safety", "Menu Order"] as const).map((label, i) => (
+                <button
+                  key={`mobile-${label}`}
+                  type="button"
+                  onClick={() => setSortByOriginal(i === 1)}
+                  aria-pressed={sortByOriginal === (i === 1)}
+                  className={`px-3 py-2 rounded text-[12px] transition-colors ${
+                    sortByOriginal === (i === 1)
+                      ? "bg-[#525a3f] text-white"
+                      : "text-[#423424]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
-        ) : (
-          /* ── By Safety view ── */
-          <>
-            <AccordionSection
-              open={openSection === 0}
-              toggle={() => toggle(0)}
-              header="Safe Options"
-              count={results.safe.length}
-              tag="Low Risk"
-            >
-              {results.safe.map((item) => (
-                <MenuItem key={item.id} item={item} />
-              ))}
-            </AccordionSection>
+        </div>
 
-            <AccordionSection
-              open={openSection === 1}
-              toggle={() => toggle(1)}
-              header="Ask First"
-              count={askFirst.length}
-              tag="Ask First"
-            >
-              {askFirst.map((item) => (
-                <MenuItem key={item.id} item={item} />
-              ))}
-            </AccordionSection>
+        {/* Scrollable content. The minimum height keeps dishes readable when large text fills the header. */}
+        <div className="flex-1 min-h-60 overflow-auto px-4 pb-3">
+          <p className="bg-[#fef4cd] rounded-lg p-3 mb-2 text-[13px] text-[#423424] leading-snug">{AI_CAVEAT}</p>
 
-            <AccordionSection
-              open={openSection === 2}
-              toggle={() => toggle(2)}
-              header="Avoid"
-              count={avoid.length}
-              tag="High Risk"
-            >
-              {avoid.map((item) => (
-                <MenuItem key={item.id} item={item} />
+          {/* What the scan was checked against, when that needs attention */}
+          {(outdated || !hasKnownCondition(profile)) && (
+            <div className="bg-[#FFF8ED] border border-[#E8D5B0] rounded-lg p-3 mb-2">
+              <p className="text-[13px] text-[#6b5530] leading-snug">
+                {outdated ??
+                  (answered
+                    ? "Your profile doesn't name a condition, so this scan assumed celiac disease."
+                    : "You haven't told us why you avoid gluten, so this scan assumed celiac disease.")}{" "}
+                <button
+                  type="button"
+                  onClick={() => nav(outdated ? "/scan" : "/onboarding/4?from=profile")}
+                  className="text-[13px] leading-snug underline font-medium text-[#525a3f] align-baseline"
+                >
+                  {outdated ? "Scan again" : answered ? "Edit my profile" : "Set up my profile"}
+                </button>
+              </p>
+            </div>
+          )}
+
+          {results.banner && (
+            <div className="bg-[#f3f5f0] border border-[#b8c0a5] rounded-lg p-3 mb-3">
+              <p className="text-[13px] text-[#373c2a]">{results.banner}</p>
+            </div>
+          )}
+
+          {/* Display order — scrollable on md+ only (mobile uses fixed header row) */}
+          <div className="hidden md:flex items-center justify-between mb-3">
+            <span className="text-[13px] text-[#423424]">Display order:</span>
+            <div className="flex gap-1 bg-white rounded-md p-0.5 border border-[#dbcdbd]">
+              {(["By Safety", "Menu Order"] as const).map((label, i) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setSortByOriginal(i === 1)}
+                  aria-pressed={sortByOriginal === (i === 1)}
+                  className={`px-3 py-2 rounded text-[12px] transition-colors ${
+                    sortByOriginal === (i === 1)
+                      ? "bg-[#525a3f] text-white"
+                      : "text-[#423424]"
+                  }`}
+                >
+                  {label}
+                </button>
               ))}
-            </AccordionSection>
-          </>
-        )}
+            </div>
+          </div>
+          {sortByOriginal ? (
+            /* ── Menu Order view ── */
+            <div className="border border-[#dbcdbd] rounded-2xl overflow-hidden bg-[#FCFCFC]">
+              <div className="space-y-3 px-4 py-3">
+                {(results.menuOrder && results.menuOrder.length > 0
+                  ? results.menuOrder
+                  : [...results.safe, ...results.caution].map((i) => ({ type: "item" as const, id: i.id }))
+                ).map((entry, idx) => {
+                  if (entry.type === "heading") {
+                    return (
+                      <p
+                        key={`h-${idx}`}
+                        className="text-[13px] text-[#846848] pt-2 first:pt-0"
+                        style={{ fontWeight: 600 }}
+                      >
+                        {entry.text}
+                      </p>
+                    );
+                  }
+                  const item = itemById.get(entry.id!);
+                  if (!item) return null;
+                  return <MenuItem key={item.id} item={item} />;
+                })}
+              </div>
+            </div>
+          ) : (
+            /* ── By Safety view ── */
+            <>
+              <AccordionSection
+                open={openSection === 0}
+                toggle={() => toggle(0)}
+                header="Low Risk"
+                count={results.safe.length}
+                tag="Low Risk"
+              >
+                {results.safe.map((item) => (
+                  <MenuItem key={item.id} item={item} />
+                ))}
+              </AccordionSection>
+
+              <AccordionSection
+                open={openSection === 1}
+                toggle={() => toggle(1)}
+                header="Ask First"
+                count={askFirst.length}
+                tag="Ask First"
+              >
+                {askFirst.map((item) => (
+                  <MenuItem key={item.id} item={item} />
+                ))}
+              </AccordionSection>
+
+              <AccordionSection
+                open={openSection === 2}
+                toggle={() => toggle(2)}
+                header="Avoid"
+                count={avoid.length}
+                tag="High Risk"
+              >
+                {avoid.map((item) => (
+                  <MenuItem key={item.id} item={item} />
+                ))}
+              </AccordionSection>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Bottom actions */}
@@ -353,9 +400,15 @@ export function ScanResults() {
         </button>
       </div>
 
-      {showChat && <AISupportScreenModal results={results} userNote={userNote} onClose={() => setShowChat(false)} />}
+      {showChat && (
+        <SlideUpModal label="AI Support" onClose={() => setShowChat(false)}>
+          {(close) => <AISupportScreen results={results} onClose={close} />}
+        </SlideUpModal>
+      )}
       {showAllergyCard && (
-        <AllergyCardModal onClose={() => setShowAllergyCard(false)} />
+        <SlideUpModal label="My allergy card" onClose={() => setShowAllergyCard(false)}>
+          {(close) => <AllergyCard onClose={close} />}
+        </SlideUpModal>
       )}
 
       <BottomTabs />
@@ -364,10 +417,12 @@ export function ScanResults() {
 }
 
 // ─── Build menu summary for the system prompt ────────────────────────────────
-function menuSummaryForPrompt(r: AnalysisResult): string {
+function menuSummaryForPrompt(r: AnalysisResult, outdated: boolean): string {
   const lines = [`Restaurant: ${r.restaurant} (${r.cuisine})`];
+  if (outdated)
+    lines.push("These ratings were made for different answers than the profile above. Treat every item as unrated, and tell the user to scan the menu again.");
   if (r.safe.length)
-    lines.push(`Safe items: ${r.safe.map((i) => i.name).join(", ")}`);
+    lines.push(`Low Risk items (not confirmed safe): ${r.safe.map((i) => i.name).join(", ")}`);
   const ask = r.caution.filter((i) => i.tag === "Ask First");
   if (ask.length)
     lines.push(`Ask-first items: ${ask.map((i) => `${i.name} — ${i.ask}`).join("; ")}`);
@@ -377,15 +432,15 @@ function menuSummaryForPrompt(r: AnalysisResult): string {
   return lines.join("\n");
 }
 
-function generateSuggestions(r: AnalysisResult): string[] {
+function generateSuggestions(r: AnalysisResult, outdated: boolean): string[] {
   const suggestions: string[] = [];
   const askItems = r.caution.filter((i) => i.tag === "Ask First");
   const avoidItems = r.caution.filter((i) => i.tag === "High Risk");
 
   if (askItems.length > 0)
-    suggestions.push(`Is the ${askItems[0].name} safe for me?`);
-  if (r.safe.length > 1)
-    suggestions.push(`Which safe dish do you recommend?`);
+    suggestions.push(`What could be risky in the ${askItems[0].name}?`);
+  if (r.safe.length > 1 && !outdated)
+    suggestions.push(`Which Low Risk dish should I ask about?`);
   if (askItems.length > 0)
     suggestions.push(`What should I ask the server about ${askItems[Math.min(1, askItems.length - 1)].name}?`);
   if (avoidItems.length > 0)
@@ -402,56 +457,18 @@ interface ChatMsg {
   role: ChatRole;
   content: string;
   image?: string;
-}
-
-// ─── AI Support slide-up modal ────────────────────────────────────────────────
-function AISupportScreenModal({
-  results,
-  userNote,
-  onClose,
-}: {
-  results: AnalysisResult;
-  userNote: string;
-  onClose: () => void;
-}) {
-  const [phase, setPhase] = useState<"entering" | "open" | "closing">("entering");
-
-  useEffect(() => {
-    requestAnimationFrame(() => setPhase("open"));
-  }, []);
-
-  const handleClose = () => {
-    setPhase("closing");
-    setTimeout(onClose, 500);
-  };
-
-  const isVisible = phase === "open";
-
-  return (
-    <>
-      <div
-        className="absolute inset-0 z-50 bg-black transition-opacity duration-500"
-        style={{ opacity: isVisible ? 0.5 : 0 }}
-        onClick={handleClose}
-      />
-      <div
-        className="absolute inset-0 z-50 flex flex-col bg-white transition-transform duration-500 ease-out overflow-hidden"
-        style={{ transform: isVisible ? "translateY(0)" : "translateY(100%)" }}
-      >
-        <AISupportScreen results={results} userNote={userNote} onClose={handleClose} />
-      </div>
-    </>
-  );
+  /** A failure notice for the user. Never sent back to the model. */
+  failed?: boolean;
+  /** The reply hit the length limit. */
+  cutOff?: boolean;
 }
 
 // ─── AI Support inner content ─────────────────────────────────────────────────
 function AISupportScreen({
   results,
-  userNote,
   onClose,
 }: {
   results: AnalysisResult;
-  userNote: string;
   onClose: () => void;
 }) {
   const { profile } = useApp();
@@ -462,8 +479,10 @@ function AISupportScreen({
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const suggestions = generateSuggestions(results);
+  const outdated = outdatedReason(results, profile);
+  const suggestions = generateSuggestions(results, outdated !== null);
 
   const scrollToBottom = () => {
     setTimeout(() => {
@@ -481,16 +500,18 @@ function AISupportScreen({
     setPendingImage(null);
     setLoading(true);
     scrollToBottom();
+    // The button just used disappears or turns off, which would drop focus out of the dialog.
+    if (document.activeElement !== inputRef.current) scrollRef.current?.focus({ preventScroll: true });
 
-    const apiKey = import.meta.env.VITE_OPENAI_API_KEY;
     const systemPrompt = [
       buildSystemPrompt(profile),
       "",
       "Here is the scanned menu the user is currently looking at:",
-      menuSummaryForPrompt(results),
+      menuSummaryForPrompt(results, outdated !== null),
       "",
-      "Answer questions about this menu. Be concise (2-4 sentences). If a dish might contain gluten, always err on the side of caution.",
-      ...(userNote ? ["", `The user also noted: "${userNote}"`] : []),
+      "Answer questions about this menu. Be concise (2-4 sentences). Never say a dish is safe: say what makes it lower or higher risk and what to confirm with staff. If a dish might contain gluten, always err on the side of caution.",
+      ...profileAssumptions(profile),
+      ...(results.note ? ["", `The user also noted: "${results.note}"`] : []),
     ].join("\n");
 
     const apiMessages: Array<{ role: string; content: unknown }> = [
@@ -498,6 +519,7 @@ function AISupportScreen({
     ];
 
     for (const m of next) {
+      if (m.failed) continue;
       if (m.role === "user") {
         if (m.image) {
           apiMessages.push({
@@ -516,30 +538,11 @@ function AISupportScreen({
     }
 
     try {
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o",
-          messages: apiMessages,
-          max_tokens: 512,
-        }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error?.message || "API error");
-      }
-
-      const data = await res.json();
-      const reply = data.choices[0].message.content;
-      setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
+      const { text: reply, truncated } = await chatCompletion(apiMessages, 512);
+      setMessages((prev) => [...prev, { role: "assistant", content: reply, cutOff: truncated }]);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Something went wrong.";
-      setMessages((prev) => [...prev, { role: "assistant", content: `Error: ${msg}` }]);
+      const content = err instanceof Error ? err.message : "Something went wrong. Try again.";
+      setMessages((prev) => [...prev, { role: "assistant", content, failed: true }]);
     } finally {
       setLoading(false);
       scrollToBottom();
@@ -569,18 +572,21 @@ function AISupportScreen({
         <h1 className="text-[28px] text-[#100d09]" style={{ fontWeight: 700 }}>AI Support</h1>
         <button
           onClick={onClose}
-          className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#FCF5E8] transition-colors"
+          aria-label="Close AI Support"
+          className="w-11 h-11 -mr-2 flex items-center justify-center rounded-full hover:bg-[#FCF5E8] transition-colors"
         >
           <X size={20} className="text-[#423424]" />
         </button>
       </div>
 
       {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-4 space-y-3">
+      <div ref={scrollRef} tabIndex={-1} aria-live="polite" className="outline-none flex-1 overflow-auto px-4 py-4 space-y-3">
         {/* Intro */}
         <p className="text-[#423424] text-[14px]">
           I see you're looking at {results.restaurant}'s menu. What would you like to know?
         </p>
+        <p className="text-[#846848] text-[13px]">{AI_CAVEAT}</p>
+        {outdated && <p className="text-[#6b5530] text-[13px]">{outdated}</p>}
 
         {/* Dynamic suggestions */}
         {messages.length === 0 && (
@@ -618,6 +624,11 @@ function AISupportScreen({
                 />
               )}
               <p className="whitespace-pre-wrap">{m.content}</p>
+              {m.cutOff && (
+                <p className="mt-2 text-[13px] text-[#6b5530]">
+                  This answer was cut off, so it may be missing dishes. Ask about fewer at a time.
+                </p>
+              )}
             </div>
           </div>
         ))}
@@ -640,6 +651,7 @@ function AISupportScreen({
             <img src={pendingImage} alt="Pending" className="w-full h-full object-cover" />
             <button
               onClick={() => setPendingImage(null)}
+              aria-label="Remove attached image"
               className="absolute -top-1 -right-1 w-5 h-5 bg-[#d4183d] rounded-full flex items-center justify-center"
             >
               <span className="text-white text-[10px] leading-none font-bold">✕</span>
@@ -664,58 +676,29 @@ function AISupportScreen({
         <button
           onClick={() => fileRef.current?.click()}
           disabled={loading}
-          className="w-10 h-10 shrink-0 rounded-full bg-[#F2F2F2] flex items-center justify-center active:bg-[#e8e8e8] transition-colors disabled:opacity-40"
+          aria-label="Attach an image"
+          className="w-11 h-11 shrink-0 rounded-full bg-[#F2F2F2] flex items-center justify-center active:bg-[#e8e8e8] transition-colors disabled:opacity-40"
         >
           <ImagePlus size={18} className="text-[#525a3f]" />
         </button>
         <input
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          disabled={loading}
-          className="flex-1 bg-[#F2F2F2] rounded-full px-4 py-2.5 text-[16px] outline-none disabled:opacity-60"
+          className="flex-1 min-w-0 bg-[#F2F2F2] rounded-full px-4 py-2.5 text-[16px] placeholder:text-[#6b5530] outline-none focus:ring-2 focus:ring-[#525a3f]"
           placeholder="Ask about this menu…"
+          aria-label="Ask about this menu"
         />
         <button
           onClick={() => sendMessage(input)}
           disabled={loading || (!input.trim() && !pendingImage)}
-          className="w-10 h-10 shrink-0 rounded-full bg-[#525a3f] flex items-center justify-center text-white disabled:opacity-40 active:scale-95 transition-transform"
+          aria-label="Send"
+          className="w-11 h-11 shrink-0 rounded-full bg-[#525a3f] flex items-center justify-center text-white disabled:opacity-40 active:scale-95 transition-transform"
         >
           <Send size={16} />
         </button>
       </div>
     </div>
-  );
-}
-
-// ─── Allergy card modal ───────────────────────────────────────────────────────
-function AllergyCardModal({ onClose }: { onClose: () => void }) {
-  const [phase, setPhase] = useState<"entering" | "open" | "closing">("entering");
-
-  useEffect(() => {
-    requestAnimationFrame(() => setPhase("open"));
-  }, []);
-
-  const handleClose = () => {
-    setPhase("closing");
-    setTimeout(onClose, 500);
-  };
-
-  const isVisible = phase === "open";
-
-  return (
-    <>
-      <div
-        className="absolute inset-0 z-50 bg-black transition-opacity duration-500"
-        style={{ opacity: isVisible ? 0.5 : 0 }}
-        onClick={handleClose}
-      />
-      <div
-        className="absolute inset-0 z-50 flex flex-col bg-white rounded-t-3xl transition-transform duration-500 ease-out"
-        style={{ transform: isVisible ? "translateY(0)" : "translateY(100%)" }}
-      >
-        <AllergyCard onClose={handleClose} />
-      </div>
-    </>
   );
 }

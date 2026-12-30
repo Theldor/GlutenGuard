@@ -10,14 +10,14 @@ An AI-powered celiac dining safety app that helps people with celiac disease nav
 
 ### Menu Scanning
 - Camera-based menu scanner with photo upload support
-- AI-powered risk assessment categorizing menu items as **Safe**, **Ask First**, or **Avoid**
-- Detailed item view with ingredient analysis, cross-contamination notes, suggested questions for staff, and substitution recommendations
+- AI-powered risk assessment categorizing menu items as **Low Risk**, **Ask First**, or **Avoid**
+- Each dish shows its rating, plus a question for staff (Ask First) or the ingredient to avoid (Avoid)
 
 ### Allergy Card
 - Full-screen, high-contrast card designed to show restaurant staff
-- Multilingual translation support (English, Spanish, Italian, Japanese, French, German, Portuguese, Korean, Chinese, Thai, Arabic)
-- Customizable sections with editable content and font sizes
-- Share via QR code or copy text
+- Multilingual translation support (English, Italian, Japanese, Chinese, Korean, French, Spanish, Russian, Greek)
+- Customizable sections with editable content
+- Copy the card text to share it
 
 ### Explore
 - Interactive map (Leaflet) with color-coded restaurant pins indicating celiac safety level
@@ -71,7 +71,7 @@ src/
       ScanCamera.tsx          # Camera/photo upload for menu scanning
       ScanReview.tsx          # Review captured menu photos
       ScanResults.tsx         # AI risk assessment results
-      ItemDetail.tsx          # Expanded menu item analysis
+      ItemDetail.tsx          # Sample dish detail screen (not linked)
       AllergyCard.tsx         # Full-screen allergy communication card
       EditCardPage.tsx        # Card section editor
       ExploreMap.tsx          # Map-based restaurant discovery

@@ -1,9 +1,11 @@
 import { useApp } from "../store";
 import { BottomTabs } from "./BottomTabs";
-import { CreditCard, Settings, HelpCircle, LogOut, CheckCircle, AlertCircle, AlertTriangle, Edit2, X, Plus, ChevronDown, History, Menu } from "lucide-react";
+import { CreditCard, Settings, HelpCircle, LogOut, AlertCircle, Edit2, X, Plus, ChevronDown, History, Menu } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useDialog } from "../hooks/useDialog";
 import { useKeyboardOffset } from "../hooks/useKeyboardOffset";
+import { parseFoods } from "../lib/allergyCard";
 import { medicalConditions, questions } from "../onboardingData";
 
 const symptomLabels = ["Rarely", "Sometimes", "Always", "Severely"];
@@ -16,17 +18,13 @@ const crossContactLabels = [
   "Very strict",
 ];
 
-function riskBadge(symptomatic: number) {
-  if (symptomatic >= 2) return { label: "High Risk", bg: "#DA1E28" };
-  if (symptomatic === 1) return { label: "Moderate Risk", bg: "#c8a104" };
-  return { label: "Low Risk", bg: "#6d7854" };
-}
-
-function primaryConditionIcon(symptomatic: number) {
-  if (symptomatic >= 2) return { Icon: AlertTriangle, color: "#DA1E28" };
-  if (symptomatic === 1) return { Icon: AlertCircle, color: "#c8a104" };
-  if (symptomatic === 0) return { Icon: CheckCircle, color: "#6d7854" };
-  return { Icon: CheckCircle, color: "#A6A6A6" };
+function Dialog({ label, onClose, className, children }: { label: string; onClose: () => void; className: string; children: ReactNode }) {
+  const ref = useDialog(onClose);
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className={`outline-none ${className}`}>
+      {children}
+    </div>
+  );
 }
 
 export function Profile() {
@@ -42,8 +40,6 @@ export function Profile() {
   const keyboardOffset = useKeyboardOffset();
 
   const sympIdx = Math.max(0, profile.symptomatic);
-  const badge = riskBadge(profile.symptomatic);
-  const severityIcon = primaryConditionIcon(profile.symptomatic);
 
   const removeBlockedIngredient = (index: number) => {
     setProfile({
@@ -52,8 +48,12 @@ export function Profile() {
   };
 
   const handleSignOut = () => {
-    signOut();
-    nav("/");
+    if (!signOut()) return;
+    // SignedInOnly now shows the welcome screen. Going to the first page as well
+    // means the next person's Back can't return to this person's pages. Browsers
+    // keep only the last 50 or so pages, so the first one may be gone.
+    const steps = Math.min(window.history.state?.idx ?? 0, window.history.length - 1);
+    if (steps > 0) nav(-steps);
   };
 
   const menuItems = [
@@ -113,26 +113,17 @@ export function Profile() {
             
             {showRestrictions && (
               <div className="px-4 pb-4 border-t border-[#dbcdbd]">
-                {/* Primary condition — onboarding step 2 */}
+                {/* Primary condition: questions[3] */}
                 <div className="bg-[#fcf5e9] border border-[#dbcdbd] rounded-2xl p-4 mb-3 mt-3">
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <severityIcon.Icon size={20} className="shrink-0" style={{ color: severityIcon.color }} />
+                      <AlertCircle size={20} className="shrink-0 text-[#423424]" />
                       <span className="text-[#100d09] text-[15px]" style={{ fontWeight: 600 }}>
                         Primary conditions
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {profile.symptomatic >= 0 && (
-                        <div
-                          className="text-white px-3 py-1 rounded-full text-[12px] flex items-center gap-1"
-                          style={{ fontWeight: 500, backgroundColor: badge.bg }}
-                        >
-                          <AlertCircle size={14} />
-                          {badge.label}
-                        </div>
-                      )}
-                      <button onClick={() => setEditStep(2)} className="p-1">
+                      <button onClick={() => setEditStep(3)} aria-label="Edit primary conditions" className="p-1">
                         <Edit2 size={16} className="text-[#423424]" />
                       </button>
                     </div>
@@ -153,7 +144,7 @@ export function Profile() {
                   )}
                 </div>
 
-                {/* Reaction severity — onboarding step 3 */}
+                {/* Reaction severity: questions[4] */}
                 <div className="bg-[#fcf5e9] border border-[#dbcdbd] rounded-2xl p-4 mt-3">
                   <div className="flex items-center justify-between">
                     <div>
@@ -162,13 +153,13 @@ export function Profile() {
                         {profile.symptomatic >= 0 ? symptomLabels[sympIdx] : "Not set"}
                       </p>
                     </div>
-                    <button onClick={() => setEditStep(3)} className="p-2">
+                    <button onClick={() => setEditStep(4)} aria-label="Edit reaction severity" className="p-2">
                       <Edit2 size={16} className="text-[#423424]" />
                     </button>
                   </div>
                 </div>
 
-                {/* Cross-contamination strictness — onboarding step 5 */}
+                {/* Cross-contamination strictness: questions[5] */}
                 <div className="bg-[#fcf5e9] border border-[#dbcdbd] rounded-2xl p-4 mt-3">
                   <div className="flex items-center justify-between">
                     <div>
@@ -179,7 +170,7 @@ export function Profile() {
                           : "Not set"}
                       </p>
                     </div>
-                    <button onClick={() => setEditStep(4)} className="p-2">
+                    <button onClick={() => setEditStep(5)} aria-label="Edit cross-contact strictness" className="p-2">
                       <Edit2 size={16} className="text-[#423424]" />
                     </button>
                   </div>
@@ -288,11 +279,12 @@ export function Profile() {
 
       {/* Settings modal */}
       {showSettings && (
-        <div className="absolute inset-0 z-50 flex flex-col bg-white">
+        <Dialog label="Settings" onClose={() => setShowSettings(false)} className="absolute inset-0 z-50 flex flex-col bg-white">
           <div className="flex items-center justify-between px-4 pt-6 pb-4 border-b border-[#dbcdbd]">
             <h2 className="text-[18px] text-[#100d09]" style={{ fontWeight: 700 }}>Settings</h2>
             <button
               onClick={() => setShowSettings(false)}
+              aria-label="Close"
               className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-[#FCF5E8]"
             >
               <X size={20} className="text-[#423424]" />
@@ -302,18 +294,19 @@ export function Profile() {
           <div className="flex-1 overflow-auto px-4 py-5 space-y-5">
             {/* Display name */}
             <div>
-              <label className="block text-[13px] text-[#846848] mb-1.5" style={{ fontWeight: 600 }}>
+              <label htmlFor="display-name" className="block text-[13px] text-[#846848] mb-1.5" style={{ fontWeight: 600 }}>
                 Display name
               </label>
               <input
+                id="display-name"
                 type="text"
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
                 placeholder="Your name"
-                className="w-full bg-[#F9F9F9] border border-[#dbcdbd] rounded-xl px-4 py-3 text-[16px] text-[#100d09] placeholder:text-[#A6A6A6] outline-none focus:ring-2 focus:ring-[#525a3f] transition-all"
+                className="w-full bg-[#F9F9F9] border border-[#dbcdbd] rounded-xl px-4 py-3 text-[16px] text-[#100d09] placeholder:text-[#6b5530] outline-none focus:ring-2 focus:ring-[#525a3f] transition-all"
               />
-              <p className="text-[12px] text-[#A6A6A6] mt-1.5">
-                Used in your profile header and allergy card.
+              <p className="text-[12px] text-[#846848] mt-1.5">
+                Shown in your profile.
               </p>
             </div>
           </div>
@@ -341,7 +334,7 @@ export function Profile() {
               Save
             </button>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );
@@ -363,33 +356,20 @@ function BlockListModal({
   const [tags, setTags] = useState<string[]>([...existing]);
   const [input, setInput] = useState("");
 
-  const addTags = (words: string[]) => {
-    setTags((prev) => {
-      const next = [...prev];
-      words.forEach((w) => {
-        const normalized = w.trim().replace(/,+$/, "");
-        if (normalized && !next.includes(normalized)) next.push(normalized);
-      });
-      return next;
-    });
-  };
+  const addTags = (list: string) => setTags((prev) => [...new Set([...prev, ...parseFoods(list)])]);
 
+  // A comma or Enter ends an ingredient. A space doesn't, so "soy sauce" stays whole.
   const handleInputChange = (value: string) => {
-    const hasWhitespace = /\s/.test(value);
-    if (!hasWhitespace) { setInput(value); return; }
-    const trailingSpace = /\s$/.test(value);
-    const parts = value.split(/\s+/);
-    const completed = trailingSpace ? parts : parts.slice(0, -1);
-    const remainder = trailingSpace ? "" : (parts[parts.length - 1] ?? "");
-    addTags(completed.filter(Boolean));
-    setInput(remainder);
+    const lastComma = value.lastIndexOf(",");
+    if (lastComma >= 0) addTags(value.slice(0, lastComma));
+    setInput(value.slice(lastComma + 1));
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      const trimmed = input.trim();
-      if (trimmed) { addTags([trimmed]); setInput(""); }
+      addTags(input);
+      setInput("");
     }
     if (e.key === "Backspace" && input === "" && tags.length > 0) {
       setTags((prev) => prev.slice(0, -1));
@@ -398,13 +378,13 @@ function BlockListModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50">
-      <div className="bg-white w-full max-w-md rounded-t-2xl max-h-[85vh] flex flex-col">
+      <Dialog label="Ingredients I cannot eat" onClose={onClose} className="bg-white w-full max-w-md rounded-t-2xl max-h-[85vh] flex flex-col">
         {/* Header */}
         <div className="px-5 pt-5 pb-3 border-b border-[#dbcdbd] flex items-center justify-between">
           <h3 className="text-[17px] text-[#100d09]" style={{ fontWeight: 600 }}>
             Ingredients I cannot eat
           </h3>
-          <button onClick={onClose} className="p-1">
+          <button onClick={onClose} aria-label="Close" className="p-1">
             <X size={20} className="text-[#423424]" />
           </button>
         </div>
@@ -412,7 +392,7 @@ function BlockListModal({
         {/* Body */}
         <div className="flex-1 overflow-auto px-5 py-4">
           <p className="text-[13px] text-[#846848] mb-4 leading-relaxed">
-            Type an ingredient and press space or Enter to add it as a tag.
+            Type an ingredient, then a comma or Enter to add it. These also appear on your allergy card.
           </p>
 
           {/* Tags */}
@@ -442,8 +422,9 @@ function BlockListModal({
             value={input}
             onChange={(e) => handleInputChange(e.target.value)}
             onKeyDown={handleKeyDown}
-              className="w-full p-3 border border-[#dbcdbd] rounded-lg text-[16px] text-[#100d09] focus:border-[#525a3f] focus:outline-none"
-            placeholder="Type ingredient then space…"
+            className="w-full p-3 border border-[#dbcdbd] rounded-lg text-[16px] text-[#100d09] placeholder:text-[#6b5530] focus:border-[#525a3f] focus:outline-none"
+            aria-label="Add an ingredient"
+            placeholder="Type an ingredient, then press Enter"
             autoFocus
           />
         </div>
@@ -451,7 +432,7 @@ function BlockListModal({
         {/* Footer */}
         <div className="px-5 pb-6 pt-4 border-t border-[#dbcdbd] flex gap-3">
           <button
-            onClick={() => onSave(tags)}
+            onClick={() => onSave([...new Set([...tags, ...parseFoods(input)])])}
             className="flex-1 py-3.5 bg-[#525a3f] text-white rounded-lg text-[15px]"
             style={{ fontWeight: 500 }}
           >
@@ -464,7 +445,7 @@ function BlockListModal({
             Cancel
           </button>
         </div>
-      </div>
+      </Dialog>
     </div>
   );
 }
@@ -515,14 +496,14 @@ function OnboardingEditModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50">
-      <div className="bg-white w-full max-w-md rounded-t-2xl max-h-[85vh] flex flex-col">
+      <Dialog label={data.q} onClose={onClose} className="bg-white w-full max-w-md rounded-t-2xl max-h-[85vh] flex flex-col">
         {/* Header */}
         <div className="px-5 pt-5 pb-3 border-b border-[#dbcdbd]">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-[17px] text-[#100d09]" style={{ fontWeight: 600 }}>
               {data.q}
             </h3>
-            <button onClick={onClose} className="p-1">
+            <button onClick={onClose} aria-label="Close" className="p-1">
               <X size={20} className="text-[#423424]" />
             </button>
           </div>
@@ -536,6 +517,7 @@ function OnboardingEditModal({
               return (
                 <button
                   key={i}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     const next = isSelected
                       ? selectedArray.filter((r) => r !== i)
@@ -578,6 +560,7 @@ function OnboardingEditModal({
               <button
                 key={i}
                 onClick={() => applyLocal({ [data.key]: i })}
+                aria-pressed={selected === i}
                 className={`text-left p-4 rounded-lg border transition-all ${
                   selected === i ? "border-[#525a3f] bg-[#f3f5f0]" : "border-[#dbcdbd] bg-white"
                 }`}
@@ -605,6 +588,7 @@ function OnboardingEditModal({
               return (
                 <button
                   key={c}
+                  aria-pressed={isSelected}
                   onClick={() => {
                     const current = localProfile.condition;
                     if (current.includes(c)) {
@@ -658,10 +642,11 @@ function OnboardingEditModal({
 
           {data.textInputKey && (
             <div className="mt-4">
-              <label className="block text-[#423424] text-[14px] mb-2">
+              <label htmlFor="question-comments" className="block text-[#423424] text-[14px] mb-2">
                 {data.textInputLabel}
               </label>
               <textarea
+                id="question-comments"
                 value={textValue}
                 onChange={(e) => applyLocal({ [data.textInputKey!]: e.target.value })}
                 className="w-full p-4 rounded-lg border border-[#dbcdbd] bg-white text-[#100d09] focus:border-[#525a3f] focus:outline-none min-h-[100px] resize-none text-[16px]"
@@ -686,7 +671,7 @@ function OnboardingEditModal({
             Cancel
           </button>
         </div>
-      </div>
+      </Dialog>
     </div>
   );
 }
