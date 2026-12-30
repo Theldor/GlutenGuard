@@ -230,6 +230,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (e.key !== STORAGE_KEY) return;
       const s = loadState();
       _setProfile(s.profile); _setOnboardingComplete(s.onboardingComplete); _setCardLanguage(s.cardLanguage); _setTrips(s.trips);
+      // Signed out there. This tab's scans were that person's too.
+      if (!s.onboardingComplete) { setLastScanResults(null); setScanDrafts([]); }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -267,7 +269,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const signOut = () => {
     // Already signed out: saving now would replace the account with an empty one.
-    if (onboardingComplete || trips.length || JSON.stringify(profile) !== JSON.stringify(DEFAULT_PROFILE)) {
+    if (onboardingComplete) {
+      // Signing in takes an account out of storage, so one that's still there is someone else's.
+      const other = loadAccountSnapshot();
+      if (other && !window.confirm(`This device can only keep one signed-out account. Signing out will replace the one saved for ${other.profile.name || "someone else"}. Sign out anyway?`)) return false;
       try {
         localStorage.setItem(ACCOUNT_SNAPSHOT_KEY, JSON.stringify({ profile, onboardingComplete, cardLanguage, trips, scanHistory }));
       } catch {
@@ -288,8 +293,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const restoreAccount = () => {
     const snapshot = loadAccountSnapshot();
     if (!snapshot) return false;
+    // First, so there's room to write the history below.
+    try { localStorage.removeItem(ACCOUNT_SNAPSHOT_KEY); } catch {}
     _setProfile(snapshot.profile);
-    _setOnboardingComplete(snapshot.onboardingComplete);
+    _setOnboardingComplete(true);
     _setCardLanguage(snapshot.cardLanguage);
     _setTrips(snapshot.trips);
     // Accounts saved by older versions have no history of their own. Leave what's there.

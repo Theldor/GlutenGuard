@@ -5,15 +5,16 @@ import { useApp, type CardSection } from "../store";
 import {
   checkSection,
   editCardSection,
+  foodChoices,
   getCardSections,
   isCustomSection,
   isOutOfDate,
   isTooRelaxed,
   keepOwnWording,
+  needsFoodCheck,
   newCustomSectionId,
   parseFoods,
   toggleCardSection,
-  unreadable,
 } from "../lib/allergyCard";
 import { availableLanguages } from "../onboardingData";
 import { useDialog } from "../hooks/useDialog";
@@ -53,7 +54,10 @@ function Overlay({
 export function EditCardPage() {
   const goBack = useGoBack("/allergy-card");
   const { profile, setProfile } = useApp();
-  const [sections, setSections] = useState<CardSection[]>(() => getCardSections(profile));
+  const [edits, setSections] = useState<CardSection[]>(() => getCardSections(profile));
+  /** With our own wording kept up to date: a new custom section can change which foods we suggest. */
+  const upToDate = (cardSettings: CardSection[]) => getCardSections({ ...profile, cardSettings });
+  const sections = upToDate(edits);
 
   const [editingSection, setEditingSection] = useState<string | null>(null);
   const [editingContent, setEditingContent] = useState("");
@@ -64,9 +68,11 @@ export function EditCardPage() {
     (profile.spokenLanguages ?? "").split(", ").filter(Boolean)
   );
 
-  const handleEditSection = (id: string, currentContent: string) => {
+  const handleEditSection = (id: string) => {
     // Opening another section keeps what was typed in this one.
-    setSections(currentSections());
+    const latest = upToDate(currentSections());
+    const currentContent = latest.find((s) => s.id === id)?.content ?? "";
+    setSections(latest);
     setEditingSection(id);
     setEditingContent(currentContent);
     if (id === "safe-foods") {
@@ -197,7 +203,13 @@ export function EditCardPage() {
     setSections(sections.map((s) => (s.id === updated.id ? updated : s)));
 
   const foods = checkSection(sections.find((s) => s.id === "safe-foods")!, draft);
-  const unread = unreadable(draft).map((text) => `“${text}”`).join(", ");
+  const reasons = foods.reasons.map((text) => `“${text.length > 60 ? `${text.slice(0, 60).trim()}…` : text}”`).join(", ");
+  const choices = foodChoices(draft);
+  const isPicked = (food: string) => safeFoodTagsDraft.some((tag) => tag.toLowerCase() === food.toLowerCase());
+  const togglePicked = (food: string) =>
+    setSafeFoodTagsDraft((prev) =>
+      isPicked(food) ? prev.filter((tag) => tag.toLowerCase() !== food.toLowerCase()) : [...prev, food],
+    );
 
   // Numbered so two custom sections can be told apart.
   const customIds = sections.filter((s) => isCustomSection(s.id)).map((s) => s.id);
@@ -399,9 +411,28 @@ export function EditCardPage() {
                     /* Edit Mode */
                     <div className="space-y-3">
                       {section.id === "safe-foods" ? (
-                        <div className="space-y-2">
+                        <div className="space-y-3">
+                          <p className="text-[13px] text-[#6b5530]">Tap the foods you can eat, and add any others below.</p>
+                          <div className="flex flex-wrap gap-2">
+                            {choices.map((food, i) => (
+                              <button
+                                key={food}
+                                type="button"
+                                autoFocus={i === 0}
+                                onClick={() => togglePicked(food)}
+                                aria-pressed={isPicked(food)}
+                                className={`min-h-11 px-4 rounded-full border text-[14px] first-letter:uppercase ${
+                                  isPicked(food)
+                                    ? "bg-[#525a3f] border-[#525a3f] text-white"
+                                    : "bg-white border-[#846848] text-[#100d09]"
+                                }`}
+                              >
+                                {food}
+                              </button>
+                            ))}
+                          </div>
                           <ul className="flex flex-wrap gap-2">
-                            {safeFoodTagsDraft.map(tag => (
+                            {safeFoodTagsDraft.filter((tag) => !choices.some((food) => food.toLowerCase() === tag.toLowerCase())).map(tag => (
                               <li
                                 key={tag}
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#fcf5e9] border border-[#dbcdbd] text-[14px] text-[#100d09]"
@@ -419,7 +450,7 @@ export function EditCardPage() {
                             ))}
                           </ul>
                           <input
-                            autoFocus
+                            autoFocus={choices.length === 0}
                             value={safeFoodInput}
                             onChange={(e) => handleSafeFoodInputChange(e.target.value)}
                             onKeyDown={handleSafeFoodKeyDown}
@@ -483,10 +514,11 @@ export function EditCardPage() {
                           Left off the card because you avoid them or they usually contain gluten: {foods.avoided.join(", ")}
                         </p>
                       )}
-                      {section.id === "safe-foods" && unread && (foods.unsure.length > 0 || !section.content) && (
+                      {needsFoodCheck(section, draft) && (
                         <p className="text-[13px] text-[#6b5530]">
-                          We can't tell which foods {unread} rules out, so we left our suggestions off the card.
-                          Tap Edit text and add foods you know you can eat.
+                          {foods.unsure.length > 0
+                            ? `Not on the card yet: ${foods.unsure.join(", ")}. You wrote ${reasons} after choosing these. Tap Edit text, check the list, then tap Done.`
+                            : `We can't tell whether ${reasons} rules out any foods. Tap Edit text and pick the ones you can eat.`}
                         </p>
                       )}
 
@@ -534,7 +566,7 @@ export function EditCardPage() {
 
                         {section.isEditable && (
                           <button
-                            onClick={() => handleEditSection(section.id, section.content)}
+                            onClick={() => handleEditSection(section.id)}
                             className="ml-auto flex items-center gap-1.5 text-[14px] text-[#525a3f]"
                           >
                             <Edit2 size={14} /> Edit text

@@ -3,7 +3,9 @@ import { useNavigate } from "react-router";
 import { X, Copy, Check, ChevronDown, Edit2 } from "lucide-react";
 import { useApp } from "../store";
 import { useGoBack } from "../hooks/useGoBack";
-import { cardAsText, getCardSections, isOutOfDate, needsFoodChoice, translations } from "../lib/allergyCard";
+import {
+  cardAsText, foodsLeftOffTranslation, getCardSections, isOutOfDate, needsFoodChoice, translations,
+} from "../lib/allergyCard";
 import { AllergyCardBody } from "./AllergyCardBody";
 
 export function AllergyCard({ onClose }: { onClose?: () => void } = {}) {
@@ -18,6 +20,7 @@ export function AllergyCard({ onClose }: { onClose?: () => void } = {}) {
 
   const langButtonRef = useRef<HTMLButtonElement>(null);
   const hasOldWording = getCardSections(profile).some((s) => s.isVisible && isOutOfDate(s, profile));
+  const leftOff = foodsLeftOffTranslation(profile, lang).join(", ").toLowerCase();
 
   // Opened as a sheet, the editor takes the sheet's place, so Back from it skips the sheet.
   const openEditor = () => nav("/edit-card", { replace: Boolean(onClose) });
@@ -77,10 +80,16 @@ export function AllergyCard({ onClose }: { onClose?: () => void } = {}) {
 
       {needsFoodChoice(profile) && (
         <p className="bg-[#FFF8ED] border border-[#E8D5B0] rounded-lg p-3 mb-3 text-[13px] text-[#6b5530]">
-          We couldn't check your safe foods against everything you wrote, so they aren't on this card.{" "}
+          Some or all of your safe foods aren't on this card yet, because of something you wrote.{" "}
           <button onClick={openEditor} className="text-[13px] underline font-medium text-[#525a3f]">
             Choose foods you can eat
           </button>
+        </p>
+      )}
+
+      {leftOff && (
+        <p className="bg-[#FFF8ED] border border-[#E8D5B0] rounded-lg p-3 mb-3 text-[13px] text-[#6b5530]">
+          Left off this translation: {leftOff}. Staff may not be able to read everything you avoid.
         </p>
       )}
 

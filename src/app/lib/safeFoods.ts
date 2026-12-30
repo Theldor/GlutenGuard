@@ -5,11 +5,10 @@ import { namesGluten } from "./gluten";
 
 // Decides which foods the card may promise the person can eat.
 //
-// The rule: a food goes on the card only if nothing they wrote could rule it
-// out. Any food they name counts as avoided unless the sentence plainly says
-// they eat it. If we can't read something they wrote, we promise none of our
-// suggested foods until they pick some themselves. The word lists below only
-// make the list longer, so a missing word costs convenience, not safety.
+// The rule: we don't guess. An entry that is plainly a food, like "eggs" or "no
+// dairy", takes that food off the list. Anything else they write means the card
+// promises nothing until they've picked the foods themselves. The word lists
+// below only save people that step, so a missing word costs a tap, not safety.
 
 /** Remembers results, since the same few words are checked every time the card is drawn. */
 function cached<T>(work: (text: string) => T): (text: string) => T {
@@ -43,7 +42,7 @@ const FOOD_GROUPS = Object.entries({
   ],
   meat: [
     "vegetarian vegan pescatarian plant animal",
-    "beef pork chicken poultry duck lamb veal turkey bacon ham sausage salami pepperoni prosciutto chorizo steak halal kosher",
+    "beef pork chicken poultry duck lamb veal turkey bacon ham sausage salami pepperoni prosciutto chorizo steak halal",
   ],
   fish: [
     "seafood vegetarian vegan plant animal",
@@ -81,18 +80,16 @@ const HIGH_FODMAP = ["beans", "dairy", "fruit", "vegetables"];
 const GLUTEN_FOODS = toWords(
   "gluten wheat barley rye oat malt spelt semolina couscous bulgur farro seitan bread breadcrumb pasta noodle flour beer cereal cracker celiac coeliac",
 );
-/** Foods we know aren't on our list. */
+/** Foods we know aren't on our list, but that may be a kind of vegetable, fruit or bean. */
 const OTHER_FOODS = toWords(
-  "sesame tahini mustard lupin lupine sulfite sulphite msg seed honey sugar sweetener sorbitol alcohol wine caffeine coffee tea chocolate cocoa coconut olive oil vinegar yeast spice chili chilli curry cinnamon ginger basil cilantro coriander parsley dill mint cumin paprika turmeric herb salt gelatin additive preservative dye coloring seaweed",
+  "mustard lupin lupine sulfite sulphite msg seed sorbitol chocolate cocoa coconut olive oil spice chili chilli curry cinnamon ginger basil cilantro coriander parsley dill mint cumin paprika turmeric herb gelatin additive preservative dye coloring seaweed",
 );
-/** Words that don't say which food is meant. */
-const FILLER_WORDS = toWords(
-  "a an the i am my is it to of on in for with without no not non none or nor can cannot t eat free low diet food gluten",
-);
-/** Everyday English that names no food. One of these also shows a sentence is in English. */
-const PLAIN_WORDS = toWords(
-  "the my is are am was be been have has had having do does did will would should could this that these those it its if when while because very really also only just please thank thanks sorry hello hi you your we our they and but so all any every some more most much many other else than from after before about at by as up out off me i eat eating ate make makes made give gives get gets getting need needs want like love enjoy prefer try trying avoid avoiding stay away keep use using clean separate shared fresh new wash change glove pan pot fryer grill oil surface utensil board knife kitchen chef cook cooking cooked prepare prepared cross contact contamination careful care safe safely fine ok okay good great bad well better worse sick ill allergic allergy allergies intolerant intolerance sensitive sensitivity reaction react severe severely serious mild strict strictly symptom pain painful cramp cramps bloating bloated fatigue tired headache migraine nausea vomiting rash hive itchy swelling stomach brain fog joint hour day week pregnant doctor medical medicine medication epipen emergency contact call phone name hotel friend child kid son daughter mother father wife husband partner healthy organic spicy spice raw fried plain simple small large meal dish menu restaurant server water ice drink especially sometimes always never usually mostly nothing something anything everything restriction preference dietary religious issue problem trouble trace amount small even too",
-);
+/** Foods that aren't on our list and can't be part of anything on it. */
+const SEPARATE_FOODS = toWords("sesame tahini honey sugar sweetener alcohol wine caffeine coffee tea vinegar yeast salt");
+/** The only other words a plain entry may use: "no eggs or dairy", "I'm allergic to eggs". */
+const JOINING_WORDS = toWords("and or");
+const REFUSING_WORDS = toWords("no any all avoid free low diet");
+const ALLERGY_WORDS = toWords("i am m have a an my to allergic allergy allergies intolerant intolerance disease");
 
 /** Everyday names, including German, Portuguese and Dutch, that differ from the ones on our cards. */
 const OTHER_NAMES: Record<string, string> = {
@@ -110,6 +107,7 @@ const OTHER_NAMES: Record<string, string> = {
 
 /** Word forms, spellings, diets and other languages that a list of names can't cover. */
 const ALIASES: [RegExp, string][] = [
+  [/\btree[\s-]?(?=nuts?\b)|\bred (?=meat\b)|(?<=\bsoya? )sauce\b/giu, " "],
   [/vegan\p{L}+|v[eé]g[eé]tal(ien|ian)\p{L}*|v[eé]gane?|веган\p{L}*|ビーガン|ヴィーガン|純素|纯素|비건|β[ίι]γκαν/giu, " vegan "],
   [/(?<!ovo[\s-]?)\blacto[\s-]?veg\p{L}*/giu, " vegetarian egg "],
   [/(?<!lacto[\s-]?)\bovo[\s-]?veg\p{L}*/giu, " vegetarian dairy "],
@@ -171,9 +169,8 @@ const LOCAL_NAMES = new Map(
   ]),
 );
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-const LOCAL_PARTS = [...LOCAL_NAMES.values()].flat(2);
 /** Names in languages written without spaces, longest first. */
-const UNSPACED_NAMES = new Set(LOCAL_PARTS.filter((part) => UNSPACED.test(part)).sort((a, b) => b.length - a.length));
+const UNSPACED_NAMES = new Set([...LOCAL_NAMES.values()].flat(2).filter((part) => UNSPACED.test(part)).sort((a, b) => b.length - a.length));
 
 /** Needs every word of a name, so "pommes" (apples) isn't "pommes de terre" (potatoes). */
 const namesFood = (phrase: string[], food: string) =>
@@ -184,19 +181,16 @@ const namesFood = (phrase: string[], food: string) =>
 /** "Wheat starch" is one product, not every starch, and "ovo-vegetarian" doesn't refuse eggs. */
 const specific = (text: string) =>
   text
-    .replace(/\b(lacto|ovo)[\s-]?(lacto|ovo)?[\s-]?(?=veg)/gi, "")
+    .replace(/\b(lacto|ovo)[\s-]*(lacto|ovo)?[\s-]*(?=veg)/gi, "")
     .replace(/\b(wheat|flour|corn|potato|tapioca|rice|modified|food) (starch|tortilla)(e?s)?\b/gi, "$1")
     .replace(/\bwhole[\s-]?grain (?=(bread|pasta|flour|cracker|cereal|toast|bun|roll|tortilla)s?\b)/gi, "");
 
-const phraseWords = cached((text) =>
+/** The words that could name a food, so "no pork" doesn't rule out "bread with no gluten". */
+const wordsIn = cached((text) =>
   [...new Set([...toWords(specific(text)), ...toWords(specific(aliased(text)))])].filter(
-    (word) => !FILLER_WORDS.includes(word),
+    (word) => ![JOINING_WORDS, REFUSING_WORDS, ALLERGY_WORDS].some((words) => words.includes(word)),
   ),
 );
-
-/** Splits a list into entries that each name one food, in any of the card's languages. */
-const PHRASE_BREAK =
-  /[,;:.!?\n•·・、，。；：/&+()]|(?<!\p{L})(?:and|or|nor|y|e|et|und|oder|ou|o|en|of|ni|né|и|или|και|ή)(?!\p{L})/iu;
 
 export const blockedFoods = (profile: UserProfile) => [
   ...profile.customBlockedIngredients,
@@ -205,125 +199,59 @@ export const blockedFoods = (profile: UserProfile) => [
 /** The "Other dietary preferences" answer, or "" for answers like "None" and "N/A". */
 export const dietaryNotes = (profile: UserProfile) => written(profile.otherDietaryPreferences);
 
-/** Lists of things they avoid. */
-const avoidedPhrases = (profile: UserProfile) =>
-  [...blockedFoods(profile), dietaryNotes(profile)].flatMap((text) => text.split(PHRASE_BREAK)).filter((p) => p.trim());
+/** Everything they typed that might rule out a food. A hidden section still counts. */
+const entries = (profile: UserProfile): string[] =>
+  [
+    ...blockedFoods(profile),
+    profile.otherDietaryPreferences,
+    profile.symptomNotes,
+    profile.crossContaminationNotes,
+    ...(profile.cardSettings ?? [])
+      .filter((s) => s.id.startsWith("custom-") || (s.id !== "safe-foods" && s.editedFrom !== undefined))
+      .map((s) => s.content),
+  ]
+    .map(written)
+    .filter(Boolean);
 
-/** Any hint that a sentence is about something they can't have. */
-const REFUSAL =
-  /\b(no|not|none|never|without|except|sin|sans|senza|avoid\w*|cannot|can.?t|don.?t|\w+n['’]t|al+[eé]rg\w*|intoleran\w*|sensitiv\w*|react\w*|sick|ill|upsets?|hurts?|problems?|issues?|trouble|severe\w*|anaphyla\w*)\b|アレルギー|알레르기|过敏|過敏|аллерги|αλλεργ/i;
-const NO_PROBLEM = /\bno (problem|issue)s?\b/giu;
-/** The words a sentence may use, besides foods, and still only say what they do eat. */
-const ALLOWING_WORDS = toWords(
-  "i we love like enjoy can do eat have am is are fine ok okay good great with and or also really all safely me for to bread gluten",
-);
-const DIET_WORDS = toWords("vegan vegetarian pescatarian plant animal halal kosher carb starch nightshade allium");
-const FOOD_WORDS = FOOD_GROUPS.flatMap(({ words }) => words);
+const FOOD_WORDS = new Set([...FOOD_GROUPS.flatMap(({ words }) => words), ...GLUTEN_FOODS, ...OTHER_FOODS, ...SEPARATE_FOODS]);
 
-/** "I love rice and eggs" and "No problem with dairy", but not "Anything but eggs is fine". */
-const onlyAllows = (sentence: string) =>
-  /\b(love|like|enjoy|eat|can have|fine|ok|okay|good|great|no (problem|issue)s?)\b/i.test(sentence) &&
-  toWords(
-    sentence
-      .replace(NO_PROBLEM, " ")
-      // "Dairy and gluten free" is a refusal of both. "Gluten-free bread" isn't.
-      .replace(/(\b(?:and|or)\s+|[,/&+]\s*)?\bgluten[\s-]free\b/giu, (match, joined) => (joined ? match : " ")),
-  ).every((word) => ALLOWING_WORDS.includes(word) || (FOOD_WORDS.includes(word) && !DIET_WORDS.includes(word)));
-
-/** "Don't fry my potatoes in the same oil" is about the oil. */
-const HOW_TO_COOK =
-  /\b(cook|fry|grill|bake|prepare|serve) my \p{L}+((, and |, | and | or )\p{L}+)*(?= (in|on|with|near|next|alongside|separately|together|using)\b)/giu;
-/** "But rice, corn and potatoes are fine", at the end of a sentence and with nothing else in it. */
-const EXCEPTION =
-  /\bbut \p{L}+( \p{L}+)?((, and |, | and | or | & )\p{L}+( \p{L}+)?)* (is|are) (fine|ok|okay)( for me| to eat)?\W*$/iu;
-
-/** Drops the parts of a sentence about food they do eat. */
-function withoutAllowances(sentence: string): string {
-  const rest = sentence.replace(NO_PROBLEM, " ").replace(HOW_TO_COOK, " ");
-  const found = EXCEPTION.exec(rest);
-  if (!found || REFUSAL.test(found[0])) return rest;
-  // "I can't eat wheat, but rice is fine" allows rice. "Anything but eggs is fine" doesn't allow eggs.
-  const before = rest.slice(0, found.index);
-  const lastClause = before.replace(/[\s,]+$/, "").split(",").pop() ?? "";
-  const allows = REFUSAL.test(before) && (REFUSAL.test(lastClause) || !/\b(any|every|all|most)/i.test(lastClause));
-  return allows ? before : rest;
-}
-
-/**
- * Everything else they wrote, one sentence at a time, without the ones that only
- * say what they do eat. A hidden section still counts: it says what they avoid.
- */
-const ownSentences = (profile: UserProfile) =>
-  (profile.cardSettings ?? [])
-    .filter((s) => s.id.startsWith("custom-") || ((s.id === "primary" || s.id === "cross-contamination") && s.editedFrom !== undefined))
-    .map((s) => s.content)
-    .concat(written(profile.crossContaminationNotes))
-    .flatMap((text) => text.split(/[.!?;\n。！？；]/))
-    .filter((sentence) => sentence.trim() && !onlyAllows(sentence))
-    .map(withoutAllowances);
-
-const symptomSentences = (profile: UserProfile) =>
-  written(profile.symptomNotes)
-    .split(/[.!?;\n。！？；]/)
-    .filter((sentence) => sentence.trim() && !onlyAllows(sentence))
-    .map(withoutAllowances);
-
-const namesOurs = (words: string[]) =>
-  OUR_FOODS.some((food) => foodWords(food).some((word) => words.includes(word)) || namesFood(words, food));
-
-/** What's left of Japanese, Chinese or Korean text once the foods and common endings are gone. */
-const UNSPACED_FILLER =
-  /アレルギー|알레르기|过敏|過敏|不耐症?|불내증|食べ(られ|れ)?ません|食べない|入れないで(ください)?|抜き(で)?|お?願いします|なし|ダメ|だめ|です|ます|不能吃|不吃|我|못 ?먹어요|안 ?먹어요|없이|빼고|주세요|[はがをにもとのや和与跟]|[은는이가을를도와과]/gu;
-
-const KNOWN_WORDS = new Set([...FOOD_WORDS, ...GLUTEN_FOODS, ...OTHER_FOODS, ...PLAIN_WORDS, ...LOCAL_PARTS]);
-const isKnown = cached((word): boolean => {
-  if (UNSPACED.test(word))
-    return [...UNSPACED_NAMES].reduce((left, part) => left.split(part).join(""), word).replace(UNSPACED_FILLER, "") === "";
-  return KNOWN_WORDS.has(word) || /^\d+$/.test(word);
+/** True when an entry only names foods we know, so we can tell exactly what it rules out. */
+const isPlain = cached((text): boolean => {
+  if (/\p{Extended_Pictographic}/u.test(text)) return false;
+  const words = toWords(specific(aliased(text)).replace(/アレルギー|알레르기|过敏|過敏/g, " "));
+  const names = [...LOCAL_NAMES.values()].flat().filter((name) => name.every((part) => words.includes(part))).flat();
+  const isFood = (word: string) => FOOD_WORDS.has(word) || names.includes(word);
+  const others = words.filter((word) => !isFood(word) && !JOINING_WORDS.includes(word));
+  return (
+    words.some(isFood) &&
+    // Not a mix: "no egg allergy" isn't a refusal.
+    [REFUSING_WORDS, ALLERGY_WORDS].some((allowed) => others.every((word) => allowed.includes(word)))
+  );
 });
-const namesKnownFood = (words: string[]) =>
-  namesOurs(words) || words.some((word) => FOOD_WORDS.includes(word) || OTHER_FOODS.includes(word));
-
-/** A described food is readable if we know the food: "aged goat cheese". Otherwise we need every word. */
-const isReadable = cached((phrase): boolean => {
-  const words = toWords(aliased(phrase)).filter((word) => !FILLER_WORDS.includes(word));
-  const unknown = words.filter((word) => !isKnown(word));
-  if (unknown.some((word) => /[^\p{Script=Latin}\p{N}]/u.test(word))) return false;
-  return unknown.length === 0 || (unknown.length <= 2 && namesKnownFood(words));
-});
-const isEnglish = (sentence: string) => toWords(sentence).some((word) => PLAIN_WORDS.includes(word));
-
-/** Things they wrote that might rule out a food without our knowing which. */
-export const unreadable = (profile: UserProfile): string[] => [
-  ...new Set(
-    [
-      ...avoidedPhrases(profile),
-      ...ownSentences(profile).filter((sentence) => !isEnglish(sentence)).flatMap((s) => s.split(PHRASE_BREAK)),
-    ]
-      .filter((phrase) => !isReadable(phrase))
-      .map((phrase) => phrase.trim()),
-  ),
-];
 
 /** True when they avoid a food that may belong to one of our broader ones, like "vegetables". */
 export const avoidsUnlistedFood = (profile: UserProfile) =>
-  avoidedPhrases(profile).some((phrase) => {
-    const words = phraseWords(phrase);
-    return words.some((word) => !GLUTEN_FOODS.includes(word) && !PLAIN_WORDS.includes(word)) && !namesOurs(words);
-  });
+  [...blockedFoods(profile), dietaryNotes(profile)]
+    .map(written)
+    .filter(Boolean)
+    .some((text) => !isPlain(text) || wordsIn(text).some((word) => OTHER_FOODS.includes(word)));
 
 export const isBroadFood = (food: string) => BROAD_FOODS.includes(food.toLowerCase());
 
-/** What to remember when they write their own list, so we can tell if their answers change later. */
-export const foodListBasis = (profile: UserProfile) => {
-  const unread = unreadable(profile);
-  return suggestedFoods(profile) + (unread.length ? `\n${unread.join("\n")}` : "");
-};
+/** What they had written when they picked their foods, so we can tell what's new since. */
+export const foodListBasis = (profile: UserProfile) => JSON.stringify(entries(profile));
+
+/** Entries they hadn't written yet when they picked their foods. */
+function newEntries(profile: UserProfile, basis: string | undefined): string[] {
+  let seen: unknown;
+  try { seen = JSON.parse(basis ?? "[]"); } catch {}
+  return entries(profile).filter((text) => !(Array.isArray(seen) && seen.includes(text)));
+}
 
 /** The words that rule a food out, and which of our foods it is or belongs to. */
 const foodMatches = cached((food) => {
   // "Huevos" is also "eggs", so whatever rules out eggs rules it out.
-  const named = phraseWords(food.replace(/\p{L}+[\s-]free\b/giu, " "));
+  const named = wordsIn(food.replace(/\p{L}+[\s-]free\b/giu, " "));
   const ruledOutBy = [food, ...OUR_FOODS.filter((ours) => namesFood(named, ours))].flatMap(foodWords);
   // "Cheddar" is a kind of dairy, so "latticini" rules it out too.
   const kinds = OUR_FOODS.filter((ours) => ruledOutBy.includes(toWords(ours)[0]));
@@ -331,31 +259,45 @@ const foodMatches = cached((food) => {
 });
 
 /**
- * Sorts a food list into what the card can show and what it can't. `basis` is
- * the one saved with a list they wrote. If it still holds, they picked these
- * foods knowing what we couldn't read.
+ * Sorts a food list into what the card can show, what they avoid, and what they
+ * need to check first. `basis` is the one saved when they picked these foods.
+ * `reasons` are the entries that need checking.
  */
 export function checkFoods(list: string, profile: UserProfile, basis?: string) {
-  const phrases = [...avoidedPhrases(profile), ...ownSentences(profile), ...symptomSentences(profile)].map(phraseWords);
+  const all = entries(profile);
+  const plain = all.filter(isPlain).map(wordsIn);
+  const asOneName = (text: string) => toWords(text).join(" ");
+  const names = new Set(all.map(asOneName));
   const isLowFodmap = profile.condition.includes("FODMAP Intolerance");
   const isAvoided = (food: string) => {
     const { ruledOutBy, kinds, hasGluten } = foodMatches(food);
     return (
       hasGluten ||
+      names.has(asOneName(food)) ||
       (isLowFodmap && HIGH_FODMAP.includes(food.toLowerCase())) ||
-      phrases.some((phrase) => phrase.some((word) => ruledOutBy.has(word)) || kinds.some((kind) => namesFood(phrase, kind)))
+      plain.some((words) => words.some((word) => ruledOutBy.has(word)) || kinds.some((kind) => namesFood(words, kind)))
     );
   };
+  const added = newEntries(profile, basis);
+  const unclear = added.filter((text) => !isPlain(text));
   const foods = parseFoods(list);
   const avoided = foods.filter(isAvoided);
-  const unread = unreadable(profile);
-  const isUnsure = unread.length > 0 && basis !== foodListBasis(profile);
-  const unsure = isUnsure ? foods.filter((food) => isOurs(food) && !avoided.includes(food)) : [];
-  return { shown: foods.filter((food) => !avoided.includes(food) && !unsure.includes(food)), avoided, unsure };
+  // We know what rules out our own foods. For one they typed, any new entry might.
+  const unsure = foods.filter((food) => !avoided.includes(food) && (isOurs(food) ? unclear : added).length > 0);
+  return {
+    shown: foods.filter((food) => !avoided.includes(food) && !unsure.includes(food)),
+    avoided,
+    unsure,
+    reasons: unsure.some((food) => !isOurs(food)) ? added : unclear,
+  };
 }
 
-/** Our starting list, without anything they avoid. Empty if we can't read what they avoid. */
-export function suggestedFoods(profile: UserProfile): string {
-  if (unreadable(profile).length > 0) return "";
-  return checkFoods(translations.en.content.canList, profile).shown.join(", ");
-}
+/** Our starting list, without anything they avoid. Empty if they wrote something only they can judge. */
+export const suggestedFoods = (profile: UserProfile): string =>
+  checkFoods(translations.en.content.canList, profile).shown.join(", ");
+
+/** The common foods to choose from, without any they plainly avoid. */
+export const foodChoices = (profile: UserProfile): string[] => {
+  const { avoided } = checkFoods(translations.en.content.canList, profile);
+  return OUR_FOODS.filter((food) => !avoided.includes(food));
+};

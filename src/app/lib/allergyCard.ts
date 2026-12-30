@@ -3,10 +3,10 @@ import { written } from "../utils/answers";
 import { crossContactSeverity } from "../utils/crossContact";
 import { parseFoods, translations } from "./cardTranslations";
 import {
-  avoidsUnlistedFood, blockedFoods, checkFoods, dietaryNotes, foodListBasis, isBroadFood, suggestedFoods, unreadable,
+  avoidsUnlistedFood, blockedFoods, checkFoods, dietaryNotes, foodChoices, foodListBasis, isBroadFood, suggestedFoods,
 } from "./safeFoods";
 
-export { parseFoods, translations, unreadable };
+export { foodChoices, parseFoods, translations };
 
 // Everything the allergy card says, in one place, so the full card, the
 // onboarding summary, and the editor can't drift apart.
@@ -45,20 +45,33 @@ export const defaultCardSections = (profile: UserProfile): CardSection[] =>
     isEditable: id !== "languages",
   }));
 
-/** Which of our wordings an edit stands in for. For the food list, also what we couldn't read. */
+/** Which of our wordings an edit stands in for. For the food list, what they had written by then. */
 const basisOf = (id: string, profile: UserProfile) =>
   id === "safe-foods" ? foodListBasis(profile) : defaultContent(id, profile);
 
-/** Foods in the user's own list that the card leaves off, because they avoid them or because we can't tell. */
+/** Which foods in a food list the card can show, and which it leaves off. */
 export const checkSection = (section: CardSection, profile: UserProfile) =>
   checkFoods(section.content, profile, section.editedFrom);
-export const foodsLeftOff = (list: string, profile: UserProfile) => checkFoods(list, profile).avoided;
 
-/** True when our suggested foods are off the card because we can't read something they wrote. */
-export function needsFoodChoice(profile: UserProfile): boolean {
-  const section = getCardSections(profile).find((s) => s.id === "safe-foods");
-  return Boolean(section?.isVisible) && unreadable(profile).length > 0 && section?.editedFrom !== foodListBasis(profile);
-}
+/** True when the card is waiting for them to say which foods they can eat. */
+export const needsFoodCheck = (section: CardSection, profile: UserProfile): boolean => {
+  const { unsure, reasons } = checkSection(section, profile);
+  return section.id === "safe-foods" && (unsure.length > 0 || (!section.content && reasons.length > 0));
+};
+export const needsFoodChoice = (profile: UserProfile): boolean =>
+  getCardSections(profile).some((s) => s.isVisible && needsFoodCheck(s, profile));
+
+/**
+ * Broad foods a translated card leaves off. Staff reading it can't read the
+ * user's own list of exceptions, so don't promise "vegetables" when one of
+ * those exceptions may be one.
+ */
+export const foodsLeftOffTranslation = (profile: UserProfile, lang: string): string[] =>
+  lang === "en" || !avoidsUnlistedFood(profile)
+    ? []
+    : getCardSections(profile)
+        .filter((s) => s.id === "safe-foods" && s.isVisible)
+        .flatMap((s) => checkSection(s, profile).shown.filter(isBroadFood));
 
 /**
  * True when our wording `a` is a stricter warning than our wording `b`. Wording
@@ -104,7 +117,9 @@ export function editCardSection(section: CardSection, content: string, profile: 
   const text = content.trim();
   const original = defaultContent(section.id, profile);
   if (original === undefined) return { ...section, content: text };
-  if (text === section.content) return section;
+  // Finishing with a food list unchanged says it's still right.
+  const confirmsFoods = section.id === "safe-foods" && text !== "";
+  if (text === section.content && !confirmsFoods) return section;
   if (text !== "" && text !== original) {
     // Text first written for a more relaxed answer keeps that mark, so changing
     // a word can't make it replace a stricter warning.
@@ -220,10 +235,8 @@ export function buildCardBlocks(profile: UserProfile, lang: string): CardBlock[]
     if (section.isVisible && id === "safe-foods") {
       const english = parseFoods(en.content.canList);
       const local = parseFoods(t.content.canList);
-      // Staff reading a translation can't read the user's own list of exceptions,
-      // so don't promise "vegetables" when one of those exceptions may be one.
-      const skipBroad = translated && avoidsUnlistedFood(profile);
-      const foods = checkSection(section, profile).shown.filter((f) => !(skipBroad && isBroadFood(f)));
+      const leftOff = foodsLeftOffTranslation(profile, lang);
+      const foods = checkSection(section, profile).shown.filter((f) => !leftOff.includes(f));
       const inLang = foods.map((f) => local[english.findIndex((e) => e.toLowerCase() === f.toLowerCase())] ?? f);
       if (foods.length)
         blocks.push({

@@ -1,7 +1,7 @@
 import type { UserProfile } from "../store";
 import { crossContactSeverity, SEVERE_SYMPTOMS } from "../utils/crossContact";
 import { written } from "../utils/answers";
-import { namesGluten, SHARED_COOKING } from "./gluten";
+import { isUsuallyGluten, namesGluten, SHARED_COOKING } from "./gluten";
 import { chatCompletion } from "./openai";
 
 export interface AnalyzedMenuItem {
@@ -169,13 +169,15 @@ function readAsk(raw: unknown): { ask: string; asked: boolean } {
   return { ask: list.map(str).filter(Boolean).join(" "), asked: list.length > 0 };
 }
 
-function normalizeItem(raw: unknown, listedAsSafe: boolean, id: number, avoidsContact: boolean): AnalyzedMenuItem {
+function normalizeItem(raw: unknown, listedAsSafe: boolean, id: number, avoidsContact: boolean, around: string): AnalyzedMenuItem {
   const row = isRecord(raw) ? raw : { name: raw };
   const name = str(row.name);
   const { ask, asked } = readAsk(row.ask);
   const claimed = str(row.tag);
   const desc = (Array.isArray(row.desc) ? row.desc : [row.desc]).map(str).filter(Boolean).join(", ");
-  const isSuspect = [name, desc].some((text) => namesGluten(text) || (avoidsContact && SHARED_COOKING.test(text)));
+  const isSuspect =
+    isUsuallyGluten(`${name}, ${desc}`, around) ||
+    [name, desc].some((text) => namesGluten(text) || (avoidsContact && SHARED_COOKING.test(text)));
   // When the answer contradicts itself, the more cautious reading wins. A dish
   // is Low Risk only if it has a name and is listed and tagged that way with
   // nothing to ask and no gluten in its description.
@@ -234,7 +236,15 @@ export function normalizeAnalysis(raw: unknown, avoidsContact = false): Analysis
     ...raw.safe.map((row) => ({ row, listedAsSafe: true })),
     ...raw.caution.map((row) => ({ row, listedAsSafe: false })),
   ];
-  const items = matchDuplicates(rows.map(({ row, listedAsSafe }, i) => normalizeItem(row, listedAsSafe, i + 1, avoidsContact)));
+  // What the menu says above each dish, such as a "Gluten-Free" heading.
+  const place = [str(raw.restaurant), str(raw.cuisine)].join(", ");
+  const headings = new Map<string, string>();
+  let heading = "";
+  for (const entry of Array.isArray(raw.menuOrder) ? raw.menuOrder.filter(isRecord) : [])
+    if (entry.type === "heading") heading = str(entry.text);
+    else headings.set(String(entry.id), heading);
+  const around = (row: unknown) => `${place}, ${(isRecord(row) && headings.get(String(row.id))) || ""}`;
+  const items = matchDuplicates(rows.map(({ row, listedAsSafe }, i) => normalizeItem(row, listedAsSafe, i + 1, avoidsContact, around(row))));
 
   // Items are renumbered, so menuOrder has to be translated. If the original
   // ids are missing or repeated we can't tell which dish it means, so drop it.

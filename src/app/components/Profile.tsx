@@ -49,12 +49,11 @@ export function Profile() {
 
   const handleSignOut = () => {
     if (!signOut()) return;
-    // Go to the first screen and replace it, so Back can't return to this person's pages.
-    const steps = window.history.state?.idx ?? 0;
-    const welcome = () => nav("/", { replace: true });
-    if (!(steps > 0)) return welcome();
-    window.addEventListener("popstate", welcome, { once: true });
-    nav(-steps);
+    // SignedInOnly now shows the welcome screen. Going to the first page as well
+    // means the next person's Back can't return to this person's pages. Browsers
+    // keep only the last 50 or so pages, so the first one may be gone.
+    const steps = Math.min(window.history.state?.idx ?? 0, window.history.length - 1);
+    if (steps > 0) nav(-steps);
   };
 
   const menuItems = [
