@@ -7,8 +7,9 @@ import { namesGluten } from "./gluten";
 //
 // The rule: we don't guess. An entry that is plainly a food, like "eggs" or "no
 // dairy", takes that food off the list. Anything else they write means the card
-// promises nothing until they've picked the foods themselves. The word lists
-// below only save people that step, so a missing word costs a tap, not safety.
+// promises nothing until they've picked the foods themselves. "Plainly" means the
+// whole entry matches a name we know: "egg plant" isn't "egg" and "plant". The
+// lists below only save people that step, so a missing name costs a tap, not safety.
 
 /** Remembers results, since the same few words are checked every time the card is drawn. */
 function cached<T>(work: (text: string) => T): (text: string) => T {
@@ -78,7 +79,7 @@ const HIGH_FODMAP = ["beans", "dairy", "fruit", "vegetables"];
 
 /** Already covered by the main restriction, so these don't affect the food list. */
 const GLUTEN_FOODS = toWords(
-  "gluten wheat barley rye oat malt spelt semolina couscous bulgur farro seitan bread breadcrumb pasta noodle flour beer cereal cracker celiac coeliac",
+  "gluten wheat barley rye oat malt spelt semolina couscous bulgur farro seitan bread breadcrumb pasta noodle flour beer cracker celiac coeliac",
 );
 /** Foods we know aren't on our list, but that may be a kind of vegetable, fruit or bean. */
 const OTHER_FOODS = toWords(
@@ -86,10 +87,8 @@ const OTHER_FOODS = toWords(
 );
 /** Foods that aren't on our list and can't be part of anything on it. */
 const SEPARATE_FOODS = toWords("sesame tahini honey sugar sweetener alcohol wine caffeine coffee tea vinegar yeast salt");
-/** The only other words a plain entry may use: "no eggs or dairy", "I'm allergic to eggs". */
-const JOINING_WORDS = toWords("and or");
-const REFUSING_WORDS = toWords("no any all avoid free low diet");
-const ALLERGY_WORDS = toWords("i am m have a an my to allergic allergy allergies intolerant intolerance disease");
+/** The words around a food, as in "no eggs" and "I'm allergic to eggs". */
+const FILLER_WORDS = toWords("and or no any all avoid free low non diet i am m have a an my to allergic allergy intolerant intolerance disease can t cannot don do not eat product");
 
 /** Everyday names, including German, Portuguese and Dutch, that differ from the ones on our cards. */
 const OTHER_NAMES: Record<string, string> = {
@@ -188,7 +187,7 @@ const specific = (text: string) =>
 /** The words that could name a food, so "no pork" doesn't rule out "bread with no gluten". */
 const wordsIn = cached((text) =>
   [...new Set([...toWords(specific(text)), ...toWords(specific(aliased(text)))])].filter(
-    (word) => ![JOINING_WORDS, REFUSING_WORDS, ALLERGY_WORDS].some((words) => words.includes(word)),
+    (word) => !FILLER_WORDS.includes(word),
   ),
 );
 
@@ -215,26 +214,65 @@ const entries = (profile: UserProfile): string[] =>
 
 const FOOD_WORDS = new Set([...FOOD_GROUPS.flatMap(({ words }) => words), ...GLUTEN_FOODS, ...OTHER_FOODS, ...SEPARATE_FOODS]);
 
-/** True when an entry only names foods we know, so we can tell exactly what it rules out. */
+const asOneName = (text: string) => toWords(text).join(" ");
+const DIETS = new Set(
+  `vegan, vegano, vegana, végane, végétalien, végétalienne, veganer, веган, ビーガン, ヴィーガン, 純素, 纯素, 비건,
+  vegetarian, vegetariano, vegetariana, végétarien, végétarienne, vegetarier, vegetarisch, вегетарианец, вегетарианка,
+  ベジタリアン, 素食, 채식, χορτοφάγος, lacto vegetarian, ovo vegetarian, lacto-ovo vegetarian, ovo-lacto vegetarian,
+  pescatarian, pescetarian, plant based, keto, ketogenic, paleo, whole30, whole 30, fodmap, halal, celiac, coeliac, gluten`
+    .split(",").map(asOneName),
+);
+/**
+ * Every name an entry can match, whole. "Veg" is left out, since it can also mean
+ * vegetarian, and so are things found in foods whose names don't show it.
+ */
+const FOOD_NAMES = new Set([
+  ...[...FOOD_WORDS].filter((word) => !toWords("veg veggie plant animal fructose sorbitol lupin lupine").includes(word)),
+  ...[...LOCAL_NAMES.values()].flat().map((name) => name.join(" ")),
+  ...`tree nuts, red meat, soy sauce, soya sauce, peanut butter, cream cheese, ice cream, cow's milk, goat's milk, soy milk, almond milk,
+  coconut milk, olive oil, sesame seeds, wheat flour, corn flour, rice flour, wheat starch, corn starch, potato starch, flour tortilla,
+  corn tortilla, wheat bread, rye bread, whole grain bread, lactosa, lattosio, laktose, лактоза, λακτόζη, 乳糖, 유당, 乳製品, 乳制品`
+    .split(",").map(asOneName),
+]);
+const PLAIN_FOOD = [
+  /^(?:(?:no|avoid|low|non) )?(.+)$/,
+  /^i (?:avoid|(?:can t|cannot|don t|do not) (?:eat|have)) (.+)$/,
+  /^(?:no )?(.+) product$/,
+  /^(?:i (?:a?m) )?(.+) (?:free|intolerant)$/,
+  /^(?:i have (?:an? )?)?(.+) (?:allergy|allergic|intolerance)$/,
+  /^(?:i (?:a?m) )?(?:allergic|intolerant) to (.+)$/,
+  /^(?:i have (?:an? )?)?(?:allergy|intolerance) to (.+)$/,
+  /^(?:no|low) (.+) diet$/,
+  /^(.+) free diet$/,
+];
+const PLAIN_DIET = [/^(?:low )?(.+?)(?: diet)?$/, /^i (?:a?m) (?:an? )?(.+)$/, /^(?:i have )?(.+) disease$/, /^i have (.+)$/];
+
+/** "Eggs, no dairy" is two entries in one. */
+const partsOf = cached((text) =>
+  text
+    .normalize("NFKC")
+    .replace(/アレルギー|알레르기|过敏|過敏/g, " allergy ")
+    .split(/[,;:.()\n\r/&+•·、。・]|(?:^|\s)[-–—]+(?=\s)|\b(?:and|or)\b/iu)
+    .filter((part) => part.trim()),
+);
+
+/** True when every part of an entry is a name we know, so we can tell exactly what it rules out. */
 const isPlain = cached((text): boolean => {
-  if (/\p{Extended_Pictographic}/u.test(text)) return false;
-  const words = toWords(specific(aliased(text)).replace(/アレルギー|알레르기|过敏|過敏/g, " "));
-  const names = [...LOCAL_NAMES.values()].flat().filter((name) => name.every((part) => words.includes(part))).flat();
-  const isFood = (word: string) => FOOD_WORDS.has(word) || names.includes(word);
-  const others = words.filter((word) => !isFood(word) && !JOINING_WORDS.includes(word));
-  return (
-    words.some(isFood) &&
-    // Not a mix: "no egg allergy" isn't a refusal.
-    [REFUSING_WORDS, ALLERGY_WORDS].some((allowed) => others.every((word) => allowed.includes(word)))
-  );
+  // Any other symbol, like an emoji or a tick, could change the meaning.
+  if (/[^\p{L}\p{M}\p{N}\s,;:.()/&+•·、。・'’"“”–—-]/u.test(text.normalize("NFKC"))) return false;
+  const parts = partsOf(text).map(asOneName);
+  const matches = (part: string, forms: RegExp[], names: Set<string>) =>
+    forms.some((form) => names.has(part.match(form)?.[1] ?? ""));
+  return parts.length > 0 && parts.every((part) => matches(part, PLAIN_FOOD, FOOD_NAMES) || matches(part, PLAIN_DIET, DIETS));
 });
 
 /** True when they avoid a food that may belong to one of our broader ones, like "vegetables". */
 export const avoidsUnlistedFood = (profile: UserProfile) =>
-  [...blockedFoods(profile), dietaryNotes(profile)]
-    .map(written)
-    .filter(Boolean)
-    .some((text) => !isPlain(text) || wordsIn(text).some((word) => OTHER_FOODS.includes(word)));
+  [...blockedFoods(profile), dietaryNotes(profile)].map(written).filter(Boolean).some((text) => !isPlain(text)) ||
+  // Elsewhere only a comment that names a food counts, so "please change your gloves" doesn't.
+  entries(profile).some((text) =>
+    wordsIn(text).some((word) => OTHER_FOODS.includes(word) || (!isPlain(text) && FOOD_WORDS.has(word) && !GLUTEN_FOODS.includes(word))),
+  );
 
 export const isBroadFood = (food: string) => BROAD_FOODS.includes(food.toLowerCase());
 
@@ -265,8 +303,7 @@ const foodMatches = cached((food) => {
  */
 export function checkFoods(list: string, profile: UserProfile, basis?: string) {
   const all = entries(profile);
-  const plain = all.filter(isPlain).map(wordsIn);
-  const asOneName = (text: string) => toWords(text).join(" ");
+  const plain = all.filter(isPlain).map((text) => partsOf(text).flatMap(wordsIn));
   const names = new Set(all.map(asOneName));
   const isLowFodmap = profile.condition.includes("FODMAP Intolerance");
   const isAvoided = (food: string) => {

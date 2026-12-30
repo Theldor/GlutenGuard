@@ -72,7 +72,7 @@ export function OnboardingCard() {
             <AllergyCardBody profile={profile} lang="en" />
             {needsFoodChoice(profile) && (
               <p className="mt-4 text-[13px] text-[#6b5530]">
-                Your safe foods aren't here yet, because of something you wrote. Tap Edit my card to choose foods you can eat.
+                Some or all of your safe foods aren't here yet, because of something you wrote. Tap Edit my card to choose foods you can eat.
               </p>
             )}
           </div>

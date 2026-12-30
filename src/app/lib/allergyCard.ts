@@ -120,7 +120,9 @@ export function editCardSection(section: CardSection, content: string, profile: 
   // Finishing with a food list unchanged says it's still right.
   const confirmsFoods = section.id === "safe-foods" && text !== "";
   if (text === section.content && !confirmsFoods) return section;
-  if (text !== "" && text !== original) {
+  // A list they picked stays theirs, even when it matches what we'd suggest today.
+  const isPicked = confirmsFoods && section.editedFrom !== undefined;
+  if (text !== "" && (text !== original || isPicked)) {
     // Text first written for a more relaxed answer keeps that mark, so changing
     // a word can't make it replace a stricter warning.
     const { editedFrom } = section;

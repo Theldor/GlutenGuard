@@ -188,6 +188,8 @@ interface AppState {
   deleteTrip: (id: string) => void;
   /** False if the user chose to stay signed in. */
   signOut: () => boolean;
+  /** Goes up each time an account is signed out, here or in another tab. */
+  signOuts: number;
   hasDraft: (id: string) => boolean;
   restoreAccount: () => boolean;
   lastScanResults: unknown | null;
@@ -223,6 +225,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   draftsRef.current = scanDrafts;
   const hasDraft = (id: string) => draftsRef.current.some((d) => d.id === id);
 
+  const [signOuts, setSignOuts] = useState(0);
+  const signedIn = useRef(onboardingComplete);
+  signedIn.current = onboardingComplete;
+
   // Another tab saved something. Without this, this tab's next save would undo it.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -231,7 +237,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const s = loadState();
       _setProfile(s.profile); _setOnboardingComplete(s.onboardingComplete); _setCardLanguage(s.cardLanguage); _setTrips(s.trips);
       // Signed out there. This tab's scans were that person's too.
-      if (!s.onboardingComplete) { setLastScanResults(null); setScanDrafts([]); }
+      // Read from the event: a tab that was asleep may find the next person already signed in.
+      if (signedIn.current && !JSON.parse(e.newValue ?? "{}").onboardingComplete) { setLastScanResults(null); setScanDrafts([]); setSignOuts((n) => n + 1); }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -271,8 +278,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Already signed out: saving now would replace the account with an empty one.
     if (onboardingComplete) {
       // Signing in takes an account out of storage, so one that's still there is someone else's.
+      // Older versions left a copy behind, though. If all of it is in this account, it is this person's.
       const other = loadAccountSnapshot();
-      if (other && !window.confirm(`This device can only keep one signed-out account. Signing out will replace the one saved for ${other.profile.name || "someone else"}. Sign out anyway?`)) return false;
+      const kept = [...trips, ...scanHistory].map((x) => x.id);
+      const isOwn = other && other.profile.name === profile.name && [...other.trips, ...(other.scanHistory ?? [])].every((x) => kept.includes(x.id)) &&
+        (profile.name || JSON.stringify(other.profile) === JSON.stringify(profile));
+      if (other && !isOwn && !window.confirm(`This device can only keep one signed-out account. Signing out will replace the one saved for ${other.profile.name || "someone else"}. Sign out anyway?`)) return false;
       try {
         localStorage.setItem(ACCOUNT_SNAPSHOT_KEY, JSON.stringify({ profile, onboardingComplete, cardLanguage, trips, scanHistory }));
       } catch {
@@ -293,8 +304,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const restoreAccount = () => {
     const snapshot = loadAccountSnapshot();
     if (!snapshot) return false;
-    // First, so there's room to write the history below.
-    try { localStorage.removeItem(ACCOUNT_SNAPSHOT_KEY); } catch {}
+    // Removed first, so there's room to write the history below. But if this browser can't save, it is the only
+    // copy, so try a save. The text has to change (saving the same text does nothing) and not grow (storage may be full).
+    try {
+      const saved = JSON.parse(localStorage.getItem(ACCOUNT_SNAPSHOT_KEY)!);
+      localStorage.setItem(ACCOUNT_SNAPSHOT_KEY, JSON.stringify({ ...saved, onboardingComplete: 1 }));
+      localStorage.removeItem(ACCOUNT_SNAPSHOT_KEY);
+    } catch {}
     _setProfile(snapshot.profile);
     _setOnboardingComplete(true);
     _setCardLanguage(snapshot.cardLanguage);
@@ -322,6 +338,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updateTrip,
         deleteTrip,
         signOut,
+        signOuts,
         hasDraft,
         missedScan,
         restoreAccount,

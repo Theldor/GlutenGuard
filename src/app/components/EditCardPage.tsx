@@ -1,5 +1,5 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useBlocker } from "react-router";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useBlocker, useNavigate } from "react-router";
 import { X, Plus, Trash2, Edit2, Bold, Eye, EyeOff } from "lucide-react";
 import { useApp, type CardSection } from "../store";
 import {
@@ -51,9 +51,17 @@ function Overlay({
   );
 }
 
+/** Adds typed foods to a list, skipping any already there, whatever their capitals. */
+const addFoods = (foods: string[], typed: string) =>
+  parseFoods(typed).reduce(
+    (list, food) => (list.some((f) => f.toLowerCase() === food.toLowerCase()) ? list : [...list, food]),
+    foods,
+  );
+
 export function EditCardPage() {
   const goBack = useGoBack("/allergy-card");
-  const { profile, setProfile } = useApp();
+  const { profile, setProfile, signOuts } = useApp();
+  const nav = useNavigate();
   const [edits, setSections] = useState<CardSection[]>(() => getCardSections(profile));
   /** With our own wording kept up to date: a new custom section can change which foods we suggest. */
   const upToDate = (cardSettings: CardSection[]) => getCardSections({ ...profile, cardSettings });
@@ -70,7 +78,7 @@ export function EditCardPage() {
 
   const handleEditSection = (id: string) => {
     // Opening another section keeps what was typed in this one.
-    const latest = upToDate(currentSections());
+    const latest = upToDate(currentSections(false));
     const currentContent = latest.find((s) => s.id === id)?.content ?? "";
     setSections(latest);
     setEditingSection(id);
@@ -84,14 +92,19 @@ export function EditCardPage() {
   /** The profile as it would be if they saved now. */
   const draft = { ...profile, cardSettings: sections };
 
-  /** The sections, including whatever is still being typed. */
-  const currentSections = (): CardSection[] => {
+  /**
+   * The sections, including whatever is still being typed. Pass false when they
+   * haven't finished, so a food list they only looked at still needs checking.
+   */
+  const currentSections = (finished = true): CardSection[] => {
     if (!editingSection) return sections;
     const content =
       editingSection === "safe-foods"
-        ? [...new Set([...safeFoodTagsDraft, ...parseFoods(safeFoodInput)])].join(", ")
+        ? addFoods(safeFoodTagsDraft, safeFoodInput).join(", ")
         : editingContent;
-    return sections.map((s) => (s.id === editingSection ? editCardSection(s, content, draft) : s));
+    return sections.map((s) =>
+      s.id === editingSection && (finished || content !== s.content) ? editCardSection(s, content, draft) : s,
+    );
   };
 
   const handleSaveEdit = () => {
@@ -124,7 +137,7 @@ export function EditCardPage() {
   const handleAddCustomSection = () => {
     const id = newCustomSectionId();
     setSections([
-      ...currentSections(),
+      ...currentSections(false),
       { id, label: "Custom section", content: "", isBold: false, isVisible: true, isEditable: true },
     ]);
     setEditingSection(id);
@@ -132,7 +145,7 @@ export function EditCardPage() {
   };
 
   const addSafeFoodTags = (list: string) =>
-    setSafeFoodTagsDraft((prev) => [...new Set([...prev, ...parseFoods(list)])]);
+    setSafeFoodTagsDraft((prev) => addFoods(prev, list));
 
   // A comma or Enter ends an ingredient. A space doesn't, so "goat cheese" stays whole.
   const handleSafeFoodInputChange = (value: string) => {
@@ -171,9 +184,16 @@ export function EditCardPage() {
   };
 
   /** What Save would store: everything except custom sections left blank. */
-  const sectionsToSave = () => currentSections().filter((s) => !isCustomSection(s.id) || s.content.trim());
+  const sectionsToSave = (finished = true) => currentSections(finished).filter((s) => !isCustomSection(s.id) || s.content.trim());
 
   const saved = useRef(false);
+  // Signed out in another tab, so these edits are no longer for the account in use.
+  const openedAt = useRef(signOuts);
+  useEffect(() => {
+    if (signOuts === openedAt.current) return;
+    saved.current = true; // leave without asking
+    nav("/", { replace: true });
+  }, [signOuts]);
   const handleSaveAll = () => {
     saved.current = true;
     setProfile({
@@ -185,7 +205,7 @@ export function EditCardPage() {
 
   const hasChanges = () =>
     selectedLanguages.join(", ") !== (profile.spokenLanguages ?? "") ||
-    JSON.stringify(sectionsToSave()) !== JSON.stringify(getCardSections(profile));
+    JSON.stringify(sectionsToSave(false)) !== JSON.stringify(getCardSections(profile));
 
   // Covers the X and the phone's Back button alike.
   useBlocker(({ historyAction }) => {

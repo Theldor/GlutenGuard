@@ -128,8 +128,14 @@ function NoResults() {
 // ─── Main component ───────────────────────────────────────────────────────────
 export function ScanResults() {
   const location = useLocation();
+  const { scanHistory } = useApp();
   const results = useMemo(() => openSavedScan(location.state?.results), [location.state]);
-  if (!results) return <NoResults />;
+  // The browser's history outlives a sign-out, so this could be the last person's scan.
+  const isOwn = useMemo(() => {
+    const text = JSON.stringify(location.state?.results);
+    return scanHistory.some((entry) => JSON.stringify(entry.results) === text);
+  }, [location.state, scanHistory]);
+  if (!results || !isOwn) return <NoResults />;
   return (
     <Results
       key={location.key}

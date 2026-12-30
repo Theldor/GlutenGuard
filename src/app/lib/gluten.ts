@@ -4,8 +4,9 @@ const GLUTEN_WORDS =
 // Foods and sauces normally made with wheat or barley, though their names don't say so.
 const USUALLY_WHEAT =
   /\b(toasts?|toasties?|buns?|bagels?|baguettes?|croissants?|ciabatta|focaccia|pitas?|naan|roti|chapatis?|parathas?|muffins?|crumpets?|scones?|biscuits?|pretzels?|matzoh?|crackers?|stuffing|(egg|bread|dinner|lobster|cinnamon) rolls?|sandwich(es)?|paninis?|bruschetta|crostini|wraps?|(cheese|ham)?burgers?|hot ?dogs?|burritos?(?! bowl)|quesadillas?|chimichangas?|pizzas?|calzones?|noodles?|lasagn[ae]|penne|fettuccin[ei]|linguin[ei]|rigatoni|ravioli|tortellini|tagliatelle|pappardelle|cannelloni|bucatini|orecchiette|farfalle|fusilli|ziti|orzo|gnocchi|carbonara|mac (and|&|n|'n') cheese|(lo|chow) mein|yakisoba|soba|wontons?|gyozas?|dumplings?|pot ?stickers?|bao|pancakes?|waffles?|crepes?|cakes?|cheesecakes?|cupcakes?|brownies?|cookies?|pies?|pastr(y|ies)|cobbler|do(ugh)?nuts?|churros?|tiramisu|cannoli|eclairs?|strudel|baklava|ph?[iy]llo|filo|schnitzel|(ton)?katsu|milanese|fritters?|nuggets?|chicken (tenders?|fingers?|strips)|fried chicken|onion rings?|(fish|cod|haddock) (and|&|n) chips)\b/i;
-const OTHER_GRAIN =
-  /\b((rice|corn|maize|masa|almond|coconut|chickpea|gram|buckwheat|tapioca|potato|cassava|quinoa|teff|lentil|cauliflower|zucchini|courgette|glass|kelp|shirataki) (flour|pasta|noodles?|tortillas?|crust|base|paper|batter)|rice (cakes?|crackers?|buns?)|buckwheat|flourless|bunless|no bun|lettuce[ -](wrap(s|ped)?|buns?|cups?))\b/i;
+// The same in the app's other languages. No \b around Japanese, which has no spaces.
+const MORE_WHEAT =
+  /\b(mozzarella sticks|(fried )?calamari (fritti|rings)|fried calamari|corn ?dogs?|grilled cheese|blt|reuben|patty melt|quiche|empanadas?|samosas?|spring rolls?|chicken parm(esan|igiana)?|meatballs?|tabb?ouleh?|toffee pudding|tagliolini|paccheri|cotolett[ae]|fritt[oi]( misto)?|panin[oi]|cacio e pepe|farina di grano|impanat[aoie]|croquetas?|bocadillos?|fideua|rebozad[oa]s?|empanad[oa]s?|harina de trigo|croque[ -](monsieur|madame)|pates (fraiches|au|aux|a la)|tartines?|pane|banh mi|okonomiyaki|takoyaki|katsudon)\b|天ぷら|天婦羅|ラーメン|うどん|餃子|かつ(?!お)|カツ(?!オ)|(?<!シャン)パン(?!ナ)|小麦|そば|焜きそば|お好み焼き|たこ焼き|パスタ|ピザ/i;
 const USUALLY_WHEAT_SAUCE = /\b(soy (sauce|glaze)|shoyu|teriyaki|hoisin|gravy|roux|b[eé]chamel|beers?(?!-can)|lagers?|ales?|stouts?|pilsners?)\b/i;
 const OTHER_SAUCE = /\b(tamari|coconut aminos|(root|ginger) (beer|ale))\b/i;
 // Removed before the first check, so almond flour isn't mistaken for wheat flour.
@@ -41,7 +42,9 @@ const plain = (text: string) =>
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\bg[./] ?f\b/gi, "gf")
     .replace(/\bzero[ -]gluten\b/gi, "no gluten")
-    .replace(/(\b(contains?|has|with)\W+)?\bgluten-?(( (and|or|&) |[/&+])(dairy|lactose|nut|soy|egg|sugar|wheat|grain)-?)+[ -]free\b/gi, (all, contains) => (contains ? all : "gluten-free"));
+    .replace(/(\b(contains?|has|with)\W+)?\bgluten-?(( (and|or|&) |[/&+])(dairy|lactose|nut|soy|egg|sugar|wheat|grain)-?)+[ -]free\b/gi, (all, contains) => (contains ? all : "gluten-free"))
+    .replace(/\b(senza glutine|sin gluten|sans gluten)\b/gi, "gluten-free")
+    .normalize("NFC"); // Japanese letters come apart above
 
 /** True when the text names a gluten food, or says a gluten-free label doesn't fully hold. */
 export const namesGluten = (raw: string) => {
@@ -54,14 +57,33 @@ export const namesGluten = (raw: string) => {
   );
 };
 
+// Foods made from another grain. They don't answer for the rest of the plate: wonton soup with
+// rice noodles still has wontons, and a cauliflower-crust pizza is worth asking about.
+const OTHER_GRAIN =
+  /\b((rice|corn|maize|masa|almond|coconut|chickpea|gram|buckwheat|tapioca|potato|cassava|quinoa|teff|lentil|zucchini|courgette|glass|kelp|shirataki) (flour|pasta|noodles?|tortillas?|paper|batter)|rice (cakes?|crackers?|buns?|paper|vermicelli( noodles?)?)|(rice|lentil|chickpea)( (and|&) (rice|lentil))? (crepes?|pancakes?)|lettuce[ -](wraps?|cups?))\b/gi;
+
+const LABEL = "(gluten\\W?free|gf|(no|without|free (of|from)) gluten)";
+// The menu says the dish itself is gluten-free: the label alone, or on the wheat food. "GF fries" and "GF alternative" don't.
+const LABEL_ALONE = new RegExp(`(^|[,;(\\[|.]|\\s[-\\u2013\\u2014]\\s)\\s*((naturally|certified|completely|totally|100%|all|v|vg|ve|df|and|&) )*${LABEL}( (v|vg|ve|df))*\\s*(?=$|[,;)\\]|.]|\\s[-\\u2013\\u2014]\\s)`, "i");
+const LABEL_ON_FOOD = new RegExp(`\\b${LABEL} ((?!with|or|and|on)\\w+ ){0,2}(${USUALLY_WHEAT.source.slice(3, -3)}|crust|base|dough|bread(ing|ed|crumbs?)?|batter(ed)?|pasta|soy sauce)\\b|\\b(${USUALLY_WHEAT.source.slice(3, -3)}) ((v|vg|ve|df) )?${LABEL}\\s*(?=$|[,;)|])`, "i");
+const EITHER = new RegExp(`\\bor\\b[^,;()]*\\(${LABEL}\\)`, "i");
+const saysGlutenFree = (text: string) => (LABEL_ALONE.test(text) || LABEL_ON_FOOD.test(text)) && !EITHER.test(text);
+
+/** A heading or name that is only the claim: "Gluten-Free Menu", not "Burgers (gluten-free buns available)". */
+const allGlutenFree = (place: string) =>
+  new RegExp(`^((the|our|all|100%|certified|dedicated|completely|vegan (&|and)) )*${LABEL}( \\w+){0,2}$`, "i").test(plain(place).trim()) &&
+  !namesGluten(place) &&
+  !/\b(friendly|inspired|style|conscious|aware|sensitive)\b/i.test(place);
+
 /**
  * True for a dish that normally has gluten when neither it nor the menu around
  * it (its heading, the restaurant's name) says this one is different.
  */
-export const isUsuallyGluten = (dish: string, around: string) => {
-  const text = plain(dish);
-  if (text.search(GLUTEN_FREE_CLAIM) >= 0 || (GLUTEN_FREE_LABEL.test(plain(around)) && !NOT_GLUTEN_FREE.test(plain(around)))) return false;
-  return (USUALLY_WHEAT.test(text) && !OTHER_GRAIN.test(text)) || (USUALLY_WHEAT_SAUCE.test(text) && !OTHER_SAUCE.test(text));
+export const isUsuallyGluten = (dish: string, around: string[]) => {
+  // "Rôti" is roast and "bún" is rice noodles. Without their accents they are breads.
+  const text = plain(dish.normalize("NFC").replace(/rôti(e?s?)\b|\bbún\b/gi, " "));
+  if (saysGlutenFree(text) || around.some(allGlutenFree)) return false;
+  return USUALLY_WHEAT.test(text.replace(OTHER_GRAIN, " ")) || MORE_WHEAT.test(text) || (USUALLY_WHEAT_SAUCE.test(text) && !OTHER_SAUCE.test(text));
 };
 
 /** The menu itself says gluten may reach the dish. */
