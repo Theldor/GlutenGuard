@@ -183,7 +183,7 @@ function Results({
   // Lets the Scan tab return to this scan, which is no longer waiting to be opened.
   useEffect(() => {
     if (fromHistory) return;
-    setLastScanResults(results);
+    setLastScanResults(rawResults);
     setScanDrafts((prev) => prev.map((d) => (d.results === rawResults ? { ...d, opened: true } : d)));
   }, [results, fromHistory]);
 

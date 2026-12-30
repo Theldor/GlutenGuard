@@ -198,19 +198,23 @@ export const blockedFoods = (profile: UserProfile) => [
 /** The "Other dietary preferences" answer, or "" for answers like "None" and "N/A". */
 export const dietaryNotes = (profile: UserProfile) => written(profile.otherDietaryPreferences);
 
+/** What they typed in the block list. There, なし is a pear, not "none". */
+const blockedEntries = (profile: UserProfile) =>
+  blockedFoods(profile).map((text) => (text.trim() === "なし" ? "なし" : written(text))).filter(Boolean);
+
 /** Everything they typed that might rule out a food. A hidden section still counts. */
 const entries = (profile: UserProfile): string[] =>
   [
-    ...blockedFoods(profile),
-    profile.otherDietaryPreferences,
-    profile.symptomNotes,
-    profile.crossContaminationNotes,
-    ...(profile.cardSettings ?? [])
-      .filter((s) => s.id.startsWith("custom-") || (s.id !== "safe-foods" && s.editedFrom !== undefined))
-      .map((s) => s.content),
-  ]
-    .map(written)
-    .filter(Boolean);
+    ...blockedEntries(profile),
+    ...[
+      profile.otherDietaryPreferences,
+      profile.symptomNotes,
+      profile.crossContaminationNotes,
+      ...(profile.cardSettings ?? [])
+        .filter((s) => s.id.startsWith("custom-") || (s.id !== "safe-foods" && s.editedFrom !== undefined))
+        .map((s) => s.content),
+    ].map(written).filter(Boolean),
+  ];
 
 const FOOD_WORDS = new Set([...FOOD_GROUPS.flatMap(({ words }) => words), ...GLUTEN_FOODS, ...OTHER_FOODS, ...SEPARATE_FOODS]);
 
@@ -225,9 +229,10 @@ const DIETS = new Set(
 /**
  * Every name an entry can match, whole. "Veg" is left out, since it can also mean
  * vegetarian, and so are things found in foods whose names don't show it.
+ * Diets have their own list: "non-dairy" refuses dairy, but "non-vegetarian" eats meat.
  */
 const FOOD_NAMES = new Set([
-  ...[...FOOD_WORDS].filter((word) => !toWords("veg veggie plant animal fructose sorbitol lupin lupine").includes(word)),
+  ...[...FOOD_WORDS].filter((word) => !toWords("veg veggie vegetarian vegan pescatarian halal plant animal fructose sorbitol lupin lupine").includes(word)),
   ...[...LOCAL_NAMES.values()].flat().map((name) => name.join(" ")),
   ...`tree nuts, red meat, soy sauce, soya sauce, peanut butter, cream cheese, ice cream, cow's milk, goat's milk, soy milk, almond milk,
   coconut milk, olive oil, sesame seeds, wheat flour, corn flour, rice flour, wheat starch, corn starch, potato starch, flour tortilla,
@@ -268,7 +273,7 @@ const isPlain = cached((text): boolean => {
 
 /** True when they avoid a food that may belong to one of our broader ones, like "vegetables". */
 export const avoidsUnlistedFood = (profile: UserProfile) =>
-  [...blockedFoods(profile), dietaryNotes(profile)].map(written).filter(Boolean).some((text) => !isPlain(text)) ||
+  [...blockedEntries(profile), dietaryNotes(profile)].filter(Boolean).some((text) => !isPlain(text)) ||
   // Elsewhere only a comment that names a food counts, so "please change your gloves" doesn't.
   entries(profile).some((text) =>
     wordsIn(text).some((word) => OTHER_FOODS.includes(word) || (!isPlain(text) && FOOD_WORDS.has(word) && !GLUTEN_FOODS.includes(word))),
@@ -303,7 +308,7 @@ const foodMatches = cached((food) => {
  */
 export function checkFoods(list: string, profile: UserProfile, basis?: string) {
   const all = entries(profile);
-  const plain = all.filter(isPlain).map((text) => partsOf(text).flatMap(wordsIn));
+  const plain = all.filter(isPlain).map((text) => partsOf(text).map(asOneName).flatMap(wordsIn));
   const names = new Set(all.map(asOneName));
   const isLowFodmap = profile.condition.includes("FODMAP Intolerance");
   const isAvoided = (food: string) => {
@@ -332,6 +337,10 @@ export function checkFoods(list: string, profile: UserProfile, basis?: string) {
 /** Our starting list, without anything they avoid. Empty if they wrote something only they can judge. */
 export const suggestedFoods = (profile: UserProfile): string =>
   checkFoods(translations.en.content.canList, profile).shown.join(", ");
+
+/** Foods that are often served as a vegetable, though our list names them separately. */
+export const avoidsOtherVegetable = (profile: UserProfile) =>
+  checkFoods("corn, potatoes, beans, avocado", profile).avoided.length > 0;
 
 /** The common foods to choose from, without any they plainly avoid. */
 export const foodChoices = (profile: UserProfile): string[] => {

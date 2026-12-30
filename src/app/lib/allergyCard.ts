@@ -3,7 +3,7 @@ import { written } from "../utils/answers";
 import { crossContactSeverity } from "../utils/crossContact";
 import { parseFoods, translations } from "./cardTranslations";
 import {
-  avoidsUnlistedFood, blockedFoods, checkFoods, dietaryNotes, foodChoices, foodListBasis, isBroadFood, suggestedFoods,
+  avoidsOtherVegetable, avoidsUnlistedFood, blockedFoods, checkFoods, dietaryNotes, foodChoices, foodListBasis, isBroadFood, suggestedFoods,
 } from "./safeFoods";
 
 export { foodChoices, parseFoods, translations };
@@ -66,12 +66,15 @@ export const needsFoodChoice = (profile: UserProfile): boolean =>
  * user's own list of exceptions, so don't promise "vegetables" when one of
  * those exceptions may be one.
  */
-export const foodsLeftOffTranslation = (profile: UserProfile, lang: string): string[] =>
-  lang === "en" || !avoidsUnlistedFood(profile)
-    ? []
-    : getCardSections(profile)
-        .filter((s) => s.id === "safe-foods" && s.isVisible)
-        .flatMap((s) => checkSection(s, profile).shown.filter(isBroadFood));
+export function foodsLeftOffTranslation(profile: UserProfile, lang: string): string[] {
+  if (lang === "en") return [];
+  const mayInclude = avoidsUnlistedFood(profile)
+    ? isBroadFood
+    : (food: string) => /^vegetables$/i.test(food) && avoidsOtherVegetable(profile);
+  return getCardSections(profile)
+    .filter((s) => s.id === "safe-foods" && s.isVisible)
+    .flatMap((s) => checkSection(s, profile).shown.filter(mayInclude));
+}
 
 /**
  * True when our wording `a` is a stricter warning than our wording `b`. Wording
@@ -120,6 +123,8 @@ export function editCardSection(section: CardSection, content: string, profile: 
   // Finishing with a food list unchanged says it's still right.
   const confirmsFoods = section.id === "safe-foods" && text !== "";
   if (text === section.content && !confirmsFoods) return section;
+  // Clearing the food list hid it, so picking foods again shows it. The eye button's choice stays.
+  const isVisible = section.isVisible || (confirmsFoods && section.hiddenFrom === undefined);
   // A list they picked stays theirs, even when it matches what we'd suggest today.
   const isPicked = confirmsFoods && section.editedFrom !== undefined;
   if (text !== "" && (text !== original || isPicked)) {
@@ -127,12 +132,12 @@ export function editCardSection(section: CardSection, content: string, profile: 
     // a word can't make it replace a stricter warning.
     const { editedFrom } = section;
     const relaxed = editedFrom !== undefined && isStricter(section.id, original, editedFrom);
-    return { ...section, content: text, editedFrom: relaxed ? editedFrom : basisOf(section.id, profile) };
+    return { ...section, isVisible, content: text, editedFrom: relaxed ? editedFrom : basisOf(section.id, profile) };
   }
   // Clearing a warning restores ours. Clearing the food list means "promise
   // nothing", so that hides the section instead of bringing every food back.
   const cleared = section.id === "safe-foods" && text === "";
-  return { ...section, content: original, editedFrom: undefined, ...(cleared ? { isVisible: false } : {}) };
+  return { ...section, isVisible: isVisible && !cleared, content: original, editedFrom: undefined };
 }
 
 export const toggleCardSection = (section: CardSection, profile: UserProfile): CardSection => ({

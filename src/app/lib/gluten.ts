@@ -1,12 +1,12 @@
 // A backstop for when a dish's own words contradict its rating. Not a full list.
 const GLUTEN_WORDS =
-  /\b(gluten|(whole)?wheat\w*|wholemeal|barley|rye|oat(s|meal|cakes?)?|malt(ed)?|flour(ed)?|(bread)?crumbed|crumb[ -]coated|(flat|corn|short|ginger)?bread(s|ed|ing|crumbs?|sticks?)?|batter(ed)?|panko|tempura|croutons?|semolina|cous ?cous|seitan|bulgh?ur|spelt|farro|durum|pastas?|macaroni|egg noodles?|spaghetti|udon|ramen|sourdough|brioche)\b/i;
+  /\b(gluten|glutine|(whole)?wheat\w*|wholemeal|barley|rye|oat(s|meal|cakes?)?|malt(ed)?|flour(ed)?|(bread)?crumbed|crumb[ -]coated|(flat|corn|short|ginger)?bread(s|ed|ing|crumbs?|sticks?)?|batter(ed)?|panko|tempura|croutons?|semolina|cous ?cous|seitan|bulgh?ur|spelt|farro|durum|pastas?|macaroni|egg noodles?|spaghetti|udon|ramen|sourdough|brioche)\b/i;
 // Foods and sauces normally made with wheat or barley, though their names don't say so.
 const USUALLY_WHEAT =
   /\b(toasts?|toasties?|buns?|bagels?|baguettes?|croissants?|ciabatta|focaccia|pitas?|naan|roti|chapatis?|parathas?|muffins?|crumpets?|scones?|biscuits?|pretzels?|matzoh?|crackers?|stuffing|(egg|bread|dinner|lobster|cinnamon) rolls?|sandwich(es)?|paninis?|bruschetta|crostini|wraps?|(cheese|ham)?burgers?|hot ?dogs?|burritos?(?! bowl)|quesadillas?|chimichangas?|pizzas?|calzones?|noodles?|lasagn[ae]|penne|fettuccin[ei]|linguin[ei]|rigatoni|ravioli|tortellini|tagliatelle|pappardelle|cannelloni|bucatini|orecchiette|farfalle|fusilli|ziti|orzo|gnocchi|carbonara|mac (and|&|n|'n') cheese|(lo|chow) mein|yakisoba|soba|wontons?|gyozas?|dumplings?|pot ?stickers?|bao|pancakes?|waffles?|crepes?|cakes?|cheesecakes?|cupcakes?|brownies?|cookies?|pies?|pastr(y|ies)|cobbler|do(ugh)?nuts?|churros?|tiramisu|cannoli|eclairs?|strudel|baklava|ph?[iy]llo|filo|schnitzel|(ton)?katsu|milanese|fritters?|nuggets?|chicken (tenders?|fingers?|strips)|fried chicken|onion rings?|(fish|cod|haddock) (and|&|n) chips)\b/i;
 // The same in the app's other languages. No \b around Japanese, which has no spaces.
 const MORE_WHEAT =
-  /\b(mozzarella sticks|(fried )?calamari (fritti|rings)|fried calamari|corn ?dogs?|grilled cheese|blt|reuben|patty melt|quiche|empanadas?|samosas?|spring rolls?|chicken parm(esan|igiana)?|meatballs?|tabb?ouleh?|toffee pudding|tagliolini|paccheri|cotolett[ae]|fritt[oi]( misto)?|panin[oi]|cacio e pepe|farina di grano|impanat[aoie]|croquetas?|bocadillos?|fideua|rebozad[oa]s?|empanad[oa]s?|harina de trigo|croque[ -](monsieur|madame)|pates (fraiches|au|aux|a la)|tartines?|pane|banh mi|okonomiyaki|takoyaki|katsudon)\b|天ぷら|天婦羅|ラーメン|うどん|餃子|かつ(?!お)|カツ(?!オ)|(?<!シャン)パン(?!ナ)|小麦|そば|焜きそば|お好み焼き|たこ焼き|パスタ|ピザ/i;
+  /\b(mozzarella sticks|(fried )?calamari (fritti|rings)|fried calamari|corn ?dogs?|grilled cheese|blt|reuben|patty melt|quiche|empanadas?|samosas?|spring rolls?|chicken parm(esan|igiana)?|meatballs?|tabb?ouleh?|toffee pudding|tagliolini|paccheri|cotolett[ae]|fritt[oi]( misto)?|panin[oi]|cacio e pepe|farina di grano|impanat[aoie]|croquetas?|bocadillos?|fideua|rebozad[oa]s?|empanad[oa]s?|harina de trigo|croque[ -](monsieur|madame)|pates (fraiches|au|aux|a la)|tartines?|pane|banh mi|okonomiyaki|takoyaki|katsudon)\b|天ぷら|天婦羅|ラーメン|うどん|餃子|かつ(?!お)|カツ(?!オ)|(?<!シャン|フライ|ジャ)パン(?!ナ|プキン|チ)|小麦|そば|焜きそば|お好み焼き|たこ焼き|パスタ|ピザ/i;
 const USUALLY_WHEAT_SAUCE = /\b(soy (sauce|glaze)|shoyu|teriyaki|hoisin|gravy|roux|b[eé]chamel|beers?(?!-can)|lagers?|ales?|stouts?|pilsners?)\b/i;
 const OTHER_SAUCE = /\b(tamari|coconut aminos|(root|ginger) (beer|ale))\b/i;
 // Removed before the first check, so almond flour isn't mistaken for wheat flour.
@@ -15,7 +15,7 @@ const GLUTEN_FREE_KINDS =
   /\b((gluten\W?free|gf)( (penne|fusilli|rigatoni|linguine|fettuccine|corn|rice|garlic|white|brown|seeded|artisan|toasted|house|homemade|all-purpose|sandwich|burger|pizza|banana|beer|tempura|egg))? (flour(ed)?|(flat|corn|short|ginger)?bread(s|sticks?|crumbs?|ed|ing)?|batter(ed)?|panko|pastas?|spaghetti|macaroni|noodles?|ramen|udon|croutons?|tempura|(sourdough|brioche)( (bread|toast|buns?|rolls?))?)|(bread|pasta|spaghetti)(?= (\((gluten\W?free|gf)\)|with no gluten|without gluten))|gluten\W?free|(no|without|free (of|from)) gluten|(rice|lentil|gram|chickpea)( flour)? batter|(rice|corn|maize|masa|almond|coconut|chickpea|gram|buckwheat|tapioca|potato|cassava|quinoa|teff|lentil) (flour|pasta)|spaghetti squash|wheat[ -]free)\b/gi;
 // "Gluten-free bread available" means the dish normally comes with ordinary bread.
 const GLUTEN_FREE_LABEL = /\b((gluten|wheat)\W?free|gf)\b/i;
-const OFFERED = /\b(avail|opt(ions?)?\b|request|sub(stitut|\b)|swap|can be|ask for|make it|upgrade|or (gluten|gf))|[+$£€]\W*\d/i;
+const OFFERED = /\b(avail|opt(ions?)?\b|request|sub(stitut|\b)|swap|can be|ask for|make it|upgrade|or (gluten|gf)|dispon|opcion|pedido|consult|richiesta|demande)|[+$£€]\W*\d/i;
 const NOT_GLUTEN_FREE =
   /\b(not|isn.?t|no|non)[ -](\w+ )?((gluten|wheat)\W?free|gf)\b|\b(not|isn.?t|un)\W?(\w+\W+)?(safe|suitable|recommended) for (\w+ ){0,3}(co?eliac|gluten)/i;
 // The same phrase says the label doesn't hold, holds only on request, or leaves something out.
@@ -43,7 +43,8 @@ const plain = (text: string) =>
     .replace(/\bg[./] ?f\b/gi, "gf")
     .replace(/\bzero[ -]gluten\b/gi, "no gluten")
     .replace(/(\b(contains?|has|with)\W+)?\bgluten-?(( (and|or|&) |[/&+])(dairy|lactose|nut|soy|egg|sugar|wheat|grain)-?)+[ -]free\b/gi, (all, contains) => (contains ? all : "gluten-free"))
-    .replace(/\b(senza glutine|sin gluten|sans gluten)\b/gi, "gluten-free")
+    // Only as a label of its own or right after the food, since "opción sin gluten" is an offer.
+    .replace(/(?<=(^|[,.;|([]|\b(pizza|pan|pain|pane|pasta|pates|spaghetti|pancakes|torta|tarta|cerveza|birra|biere))\s*)(senza glutine|sin gluten|sans gluten)(?=\s*($|[,.;|)\]]))/gi, "gluten-free")
     .normalize("NFC"); // Japanese letters come apart above
 
 /** True when the text names a gluten food, or says a gluten-free label doesn't fully hold. */
@@ -63,26 +64,62 @@ const OTHER_GRAIN =
   /\b((rice|corn|maize|masa|almond|coconut|chickpea|gram|buckwheat|tapioca|potato|cassava|quinoa|teff|lentil|zucchini|courgette|glass|kelp|shirataki) (flour|pasta|noodles?|tortillas?|paper|batter)|rice (cakes?|crackers?|buns?|paper|vermicelli( noodles?)?)|(rice|lentil|chickpea)( (and|&) (rice|lentil))? (crepes?|pancakes?)|lettuce[ -](wraps?|cups?))\b/gi;
 
 const LABEL = "(gluten\\W?free|gf|(no|without|free (of|from)) gluten)";
-// The menu says the dish itself is gluten-free: the label alone, or on the wheat food. "GF fries" and "GF alternative" don't.
-const LABEL_ALONE = new RegExp(`(^|[,;(\\[|.]|\\s[-\\u2013\\u2014]\\s)\\s*((naturally|certified|completely|totally|100%|all|v|vg|ve|df|and|&) )*${LABEL}( (v|vg|ve|df))*\\s*(?=$|[,;)\\]|.]|\\s[-\\u2013\\u2014]\\s)`, "i");
-const LABEL_ON_FOOD = new RegExp(`\\b${LABEL} ((?!with|or|and|on)\\w+ ){0,2}(${USUALLY_WHEAT.source.slice(3, -3)}|crust|base|dough|bread(ing|ed|crumbs?)?|batter(ed)?|pasta|soy sauce)\\b|\\b(${USUALLY_WHEAT.source.slice(3, -3)}) ((v|vg|ve|df) )?${LABEL}\\s*(?=$|[,;)|])`, "i");
-const EITHER = new RegExp(`\\bor\\b[^,;()]*\\(${LABEL}\\)`, "i");
-const saysGlutenFree = (text: string) => (LABEL_ALONE.test(text) || LABEL_ON_FOOD.test(text)) && !EITHER.test(text);
+const CODE = "(v|vg|ve|df|nf)";
+const TAG = `(((naturally|certified|completely|totally|100%|all) )*${LABEL}|${CODE}|vegan|vegetarian|(dairy|nut)\\W?free)`;
+const TAGS = `${TAG}((\\s*[/&+,]\\s*|\\s+(and\\s+)?)${TAG})*`;
+const HAS_LABEL = new RegExp(`\\b${LABEL}\\b`, "i");
+const ONLY_TAGS = new RegExp(`^[\\s([]*${TAGS}[\\s)\\].!]*$`, "i");
+const ENDS_IN_TAGS = new RegExp(`[\\s([,]${TAGS}[\\s)\\].!]*$`, "i");
+const STARTS_WITH_LABEL = new RegExp(`^((naturally|certified|completely|totally|100%|all) )*${LABEL}[\\s:]+\\w[^,+]*$`, "i");
+const ENDS_IN_CODES = new RegExp(`,\\s*(${CODE}[\\s,/&]+)*gf([\\s,/&]+${CODE})*[\\s.]*$`, "i");
+const HEADING = new RegExp(`^((the|our) )?${TAGS}( \\w+){0,2}$`, "i");
+const NOT_QUITE = /\b(friendly|inspired|style|conscious|aware|sensitive)\b/i;
+
+/** Nothing but the claim, alone or with others like it: "GF", "gluten-free & vegan". */
+const isClaim = (text: string) => HAS_LABEL.test(text) && ONLY_TAGS.test(text);
+
+/**
+ * True when the menu calls the whole dish gluten-free, in its name or as a remark
+ * of its own. "Fries (GF)" or "gluten-free bun" in a description is about that part.
+ */
+function isLabelled(name: string, desc: string): boolean {
+  const inName =
+    !/\bor\b/i.test(name) &&
+    !NOT_QUITE.test(name) &&
+    (STARTS_WITH_LABEL.test(name) ||
+      HAS_LABEL.test(name.match(ENDS_IN_TAGS)?.[0] ?? "") ||
+      (name.match(/\([^()]*\)/g) ?? []).some(isClaim));
+  return (
+    inName ||
+    desc.split(/[.;|\n]|\s[-\u2013\u2014]\s/).some(isClaim) ||
+    isClaim(desc.split(",")[0]) ||
+    ENDS_IN_CODES.test(desc)
+  );
+}
 
 /** A heading or name that is only the claim: "Gluten-Free Menu", not "Burgers (gluten-free buns available)". */
-const allGlutenFree = (place: string) =>
-  new RegExp(`^((the|our|all|100%|certified|dedicated|completely|vegan (&|and)) )*${LABEL}( \\w+){0,2}$`, "i").test(plain(place).trim()) &&
-  !namesGluten(place) &&
-  !/\b(friendly|inspired|style|conscious|aware|sensitive)\b/i.test(place);
+const allGlutenFree = (raw: string) => {
+  const place = plain(raw).trim();
+  const inBrackets = place.match(/^[\w ]+\(([^()]+)\)$/)?.[1] ?? "";
+  return !namesGluten(raw) && !NOT_QUITE.test(place) && ((HAS_LABEL.test(place) && HEADING.test(place)) || isClaim(inBrackets));
+};
+
+const WHEAT = [USUALLY_WHEAT, MORE_WHEAT, USUALLY_WHEAT_SAUCE];
+/** "Gluten-free crackers" or "crackers (GF)". They aren't wheat, but they don't answer for the soup. */
+const LABELLED_FOOD = (() => {
+  const foods = WHEAT.map((list) => list.source.match(/^\\b(\(.*\))\\b/)![1]).join("|");
+  return new RegExp(`\\b${LABEL} ((?!with|or|and|on)\\w+ ){0,2}?(${foods})\\b|\\b(${foods}) \\(${LABEL}\\)`, "gi");
+})();
 
 /**
  * True for a dish that normally has gluten when neither it nor the menu around
  * it (its heading, the restaurant's name) says this one is different.
  */
-export const isUsuallyGluten = (dish: string, around: string[]) => {
+export const isUsuallyGluten = (rawName: string, rawDesc: string, around: string[]) => {
   // "Rôti" is roast and "bún" is rice noodles. Without their accents they are breads.
-  const text = plain(dish.normalize("NFC").replace(/rôti(e?s?)\b|\bbún\b/gi, " "));
-  if (saysGlutenFree(text) || around.some(allGlutenFree)) return false;
+  const [name, desc] = [rawName, rawDesc].map((text) => plain(text.normalize("NFC").replace(/rôti(e?s?)\b|\bbún\b/gi, " ")).trim());
+  if (isLabelled(name, desc) || around.some(allGlutenFree)) return false;
+  const text = `${name}, ${desc}`.replace(LABELLED_FOOD, " ");
   return USUALLY_WHEAT.test(text.replace(OTHER_GRAIN, " ")) || MORE_WHEAT.test(text) || (USUALLY_WHEAT_SAUCE.test(text) && !OTHER_SAUCE.test(text));
 };
 

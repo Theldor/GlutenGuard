@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BottomTabs } from "./BottomTabs";
 import { analyzeMenuPhotos, readPhotos, unreadMessage } from "@/app/lib/analyzeMenu";
 import { useGoBack } from "../hooks/useGoBack";
-import { useApp, type ScanDraft } from "../store";
+import { currentSession, useApp, type ScanDraft } from "../store";
 
 export function ScanReview() {
   const nav = useNavigate();
@@ -16,7 +16,9 @@ export function ScanReview() {
 
   // Coming back to this screen finds its draft again. New photos start a new one.
   const id: string = location.state?.draftId ?? location.key;
-  const blank: ScanDraft = { id, photos: location.state?.photos ?? [], note: location.state?.note ?? "", loading: false, error: null };
+  // The browser's history outlives a sign-out, so what it kept could be the last person's.
+  const kept = location.state?.session === currentSession() ? location.state : null;
+  const blank: ScanDraft = { id, photos: kept?.photos ?? [], note: kept?.note ?? "", loading: false, error: null };
   const { photos, note, loading, error, results, opened } = scanDrafts.find((d) => d.id === id) ?? blank;
   const update = (change: (draft: ScanDraft) => Partial<ScanDraft>) =>
     setScanDrafts((prev) => {
@@ -36,7 +38,7 @@ export function ScanReview() {
   // Kept with this page in the browser's history, so a reload brings it back. Too big for some browsers.
   const keep = () => {
     if (window.history.state?.key !== location.key) return;
-    try { window.history.replaceState({ ...window.history.state, usr: { draftId: id, photos, note } }, ""); } catch {}
+    try { window.history.replaceState({ ...window.history.state, usr: { draftId: id, photos, note, session: currentSession() } }, ""); } catch {}
   };
   useEffect(keep, [photos]);
   useEffect(() => {

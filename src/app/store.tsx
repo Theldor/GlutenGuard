@@ -83,6 +83,7 @@ export interface ScanDraft {
 const STORAGE_KEY = "glutenguard_state";
 const ACCOUNT_SNAPSHOT_KEY = "glutenguard_account_snapshot";
 const SCAN_HISTORY_KEY = "glutenguard_scan_history";
+const SESSION_KEY = "glutenguard_session";
 
 const DEFAULT_PROFILE: UserProfile = {
   name: "",
@@ -172,6 +173,11 @@ function loadHistory(): ScanHistoryEntry[] {
     const raw = localStorage.getItem(SCAN_HISTORY_KEY);
     return raw ? (JSON.parse(raw) as ScanHistoryEntry[]).filter((entry) => !isSampleScan(entry.results)) : [];
   } catch { return []; }
+}
+
+/** Changes at every sign-out, to tell this person's pages in the browser's history from the last person's. */
+export function currentSession(): string {
+  try { return localStorage.getItem(SESSION_KEY) ?? ""; } catch { return ""; }
 }
 
 interface AppState {
@@ -280,9 +286,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Signing in takes an account out of storage, so one that's still there is someone else's.
       // Older versions left a copy behind, though. If all of it is in this account, it is this person's.
       const other = loadAccountSnapshot();
+      const theirs = other ? [...other.trips, ...(other.scanHistory ?? [])] : [];
       const kept = [...trips, ...scanHistory].map((x) => x.id);
-      const isOwn = other && other.profile.name === profile.name && [...other.trips, ...(other.scanHistory ?? [])].every((x) => kept.includes(x.id)) &&
-        (profile.name || JSON.stringify(other.profile) === JSON.stringify(profile));
+      const isSamePerson =
+        JSON.stringify(other?.profile) === JSON.stringify(profile) ||
+        (profile.name && other?.profile.name === profile.name && theirs.length > 0); // a name alone isn't proof
+      const isOwn = isSamePerson && theirs.every((x) => kept.includes(x.id));
       if (other && !isOwn && !window.confirm(`This device can only keep one signed-out account. Signing out will replace the one saved for ${other.profile.name || "someone else"}. Sign out anyway?`)) return false;
       try {
         localStorage.setItem(ACCOUNT_SNAPSHOT_KEY, JSON.stringify({ profile, onboardingComplete, cardLanguage, trips, scanHistory }));
@@ -290,7 +299,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!window.confirm("This device can't save your account, so you won't be able to sign back in to it. Sign out anyway?")) return false;
       }
     }
-    try { localStorage.removeItem(SCAN_HISTORY_KEY); } catch {}
+    try {
+      localStorage.removeItem(SCAN_HISTORY_KEY);
+      localStorage.setItem(SESSION_KEY, String(Date.now()));
+    } catch {}
     _setScanHistory([]);
     _setProfile(DEFAULT_PROFILE);
     _setOnboardingComplete(false);
@@ -302,6 +314,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const restoreAccount = () => {
+    // The welcome page can be left open while someone signs in. Don't replace them.
+    if (onboardingComplete) return true;
     const snapshot = loadAccountSnapshot();
     if (!snapshot) return false;
     // Removed first, so there's room to write the history below. But if this browser can't save, it is the only

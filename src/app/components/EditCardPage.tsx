@@ -60,7 +60,7 @@ const addFoods = (foods: string[], typed: string) =>
 
 export function EditCardPage() {
   const goBack = useGoBack("/allergy-card");
-  const { profile, setProfile, signOuts } = useApp();
+  const { profile, setProfile, onboardingComplete, signOuts } = useApp();
   const nav = useNavigate();
   const [edits, setSections] = useState<CardSection[]>(() => getCardSections(profile));
   /** With our own wording kept up to date: a new custom section can change which foods we suggest. */
@@ -94,7 +94,7 @@ export function EditCardPage() {
 
   /**
    * The sections, including whatever is still being typed. Pass false when they
-   * haven't finished, so a food list they only looked at still needs checking.
+   * haven't tapped Done or Save, so foods they haven't checked still need it.
    */
   const currentSections = (finished = true): CardSection[] => {
     if (!editingSection) return sections;
@@ -102,9 +102,13 @@ export function EditCardPage() {
       editingSection === "safe-foods"
         ? addFoods(safeFoodTagsDraft, safeFoodInput).join(", ")
         : editingContent;
-    return sections.map((s) =>
-      s.id === editingSection && (finished || content !== s.content) ? editCardSection(s, content, draft) : s,
-    );
+    return sections.map((s) => {
+      if (s.id !== editingSection || (!finished && content === s.content)) return s;
+      const edited = editCardSection(s, content, draft);
+      return finished || s.id !== "safe-foods" || edited.editedFrom === undefined
+        ? edited
+        : { ...edited, editedFrom: s.editedFrom ?? "[]" };
+    });
   };
 
   const handleSaveEdit = () => {
@@ -192,7 +196,7 @@ export function EditCardPage() {
   useEffect(() => {
     if (signOuts === openedAt.current) return;
     saved.current = true; // leave without asking
-    nav("/", { replace: true });
+    nav(onboardingComplete ? "/scan" : "/", { replace: true }); // the next person may already be signed in
   }, [signOuts]);
   const handleSaveAll = () => {
     saved.current = true;
