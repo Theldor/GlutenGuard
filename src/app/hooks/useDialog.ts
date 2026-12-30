@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const FOCUSABLE = "button:not(:disabled), a[href], input:not(:disabled):not([type=file]), textarea:not(:disabled)";
 
@@ -12,10 +12,12 @@ export function useDialog(onClose: () => void) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  // Read while rendering: by the time effects run, an autoFocus field may have focus.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     // preventScroll: a sliding panel is still off-screen, and focusing would scroll it in.
-    ref.current?.focus({ preventScroll: true });
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true });
 
     const onKeyDown = (e: KeyboardEvent) => {
       const panel = ref.current;

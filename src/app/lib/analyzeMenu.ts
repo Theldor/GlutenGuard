@@ -1,5 +1,7 @@
 import type { UserProfile } from "../store";
 import { crossContactSeverity, SEVERE_SYMPTOMS } from "../utils/crossContact";
+import { written } from "../utils/answers";
+import { namesGluten, SHARED_COOKING } from "./gluten";
 import { chatCompletion } from "./openai";
 
 export interface AnalyzedMenuItem {
@@ -30,12 +32,22 @@ export interface AnalysisResult {
   checkedFor?: string;
 }
 
-export const toDataURL = (file: File): Promise<string> =>
+const toDataURL = (file: File): Promise<string | null> =>
   new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onload = (e) => resolve(e.target!.result as string);
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => resolve(null);
     reader.readAsDataURL(file);
   });
+
+/** Reads the photos that can be read, and counts the ones that can't. */
+export async function readPhotos(files: File[]) {
+  const read = await Promise.all(files.map(toDataURL));
+  const photos = read.filter((url): url is string => url !== null);
+  return { photos, failed: read.length - photos.length };
+}
+export const unreadMessage = (n: number) =>
+  `${n === 1 ? "1 photo" : `${n} photos`} couldn't be opened. Try adding ${n === 1 ? "it" : "them"} again.`;
 
 const CROSS_CONTACT = [
   "", // I'd rather not say
@@ -147,18 +159,6 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const str = (v: unknown): string => (typeof v === "string" && v !== "null" ? v.trim() : "");
 
 const UNREADABLE = "Unreadable item";
-// A backstop for when the AI's description contradicts its own rating. Not a full list.
-const GLUTEN_WORDS =
-  /\b(gluten|wheat\w*|barley|rye|oat(s|meal|cakes?)?|malt(ed)?|flour|(flat|corn|short|ginger)?bread(s|ed|ing|crumbs?)?|batter(ed)?|panko|tempura|croutons?|semolina|cous ?cous|seitan|bulgh?ur|spelt|farro|durum|pasta|macaroni|egg noodles?|spaghetti|udon|ramen|sourdough|brioche)\b/i;
-// Removed before that check, so almond flour isn't mistaken for wheat flour.
-// One word may sit between the label and the food: "gluten-free penne pasta".
-const GLUTEN_FREE_KINDS =
-  /\b((gluten\W?free|gf)( (?!(and|or|with|on|in|rye|barley|oat|malt|spelt|wheat|semolina|durum|farro)\b)[\w-]+)? (flour|bread|breadcrumbs|batter|pasta|spaghetti)|(bread|pasta|spaghetti)(?= \((gluten\W?free|gf)\))|gluten\W?free|(no|without|free (of|from)) gluten|(rice|lentil|gram|chickpea)( flour)? batter|(rice|corn|maize|masa|almond|coconut|chickpea|gram|buckwheat|tapioca|potato|cassava|quinoa|teff|lentil) (flour|pasta)|spaghetti squash|wheat[ -]free)\b/gi;
-// "Gluten-free bread available" means the dish normally comes with ordinary bread.
-const GLUTEN_FREE_LABEL = /\b((gluten|wheat)\W?free|gf)\b/i;
-const OFFERED = /\b(avail|options?\b|request|sub(stitut|\b)|swap|can be|ask for|make it|upgrade|or (gluten|gf))|[+$£€]\W*\d/i;
-const NOT_GLUTEN_FREE =
-  /\b(not|isn.?t|no|non)[ -](\w+ )?((gluten|wheat)\W?free|gf)\b|\b(not|isn.?t|un)\W?(\w+\W+)?(safe|suitable|recommended) for (\w+ ){0,3}(co?eliac|gluten)/i;
 const DEFAULT_QUESTION = "How is this prepared, and does it contain gluten?";
 
 /** The question as text, and whether there was one at all, whatever its format. */
@@ -169,25 +169,20 @@ function readAsk(raw: unknown): { ask: string; asked: boolean } {
   return { ask: list.map(str).filter(Boolean).join(" "), asked: list.length > 0 };
 }
 
-function normalizeItem(raw: unknown, listedAsSafe: boolean, id: number): AnalyzedMenuItem {
+function normalizeItem(raw: unknown, listedAsSafe: boolean, id: number, avoidsContact: boolean): AnalyzedMenuItem {
   const row = isRecord(raw) ? raw : { name: raw };
   const name = str(row.name);
   const { ask, asked } = readAsk(row.ask);
   const claimed = str(row.tag);
   const desc = (Array.isArray(row.desc) ? row.desc : [row.desc]).map(str).filter(Boolean).join(", ");
-  const namesGluten = [name, desc].some(
-    (text) =>
-      (GLUTEN_FREE_LABEL.test(text) && OFFERED.test(text)) ||
-      NOT_GLUTEN_FREE.test(text) ||
-      GLUTEN_WORDS.test(text.replace(GLUTEN_FREE_KINDS, "")),
-  );
+  const isSuspect = [name, desc].some((text) => namesGluten(text) || (avoidsContact && SHARED_COOKING.test(text)));
   // When the answer contradicts itself, the more cautious reading wins. A dish
   // is Low Risk only if it has a name and is listed and tagged that way with
   // nothing to ask and no gluten in its description.
   const tag: AnalyzedMenuItem["tag"] =
     /^(high[\s_-]*risk|avoid)$/i.test(claimed)
       ? "High Risk"
-      : name && listedAsSafe && claimed === "Low Risk" && !asked && !namesGluten
+      : name && listedAsSafe && claimed === "Low Risk" && !asked && !isSuspect
         ? "Low Risk"
         : "Ask First";
   return {
@@ -232,14 +227,14 @@ function matchDuplicates(items: AnalyzedMenuItem[]): AnalyzedMenuItem[] {
  * Turns a model reply into something the results screen can
  * trust. Returns null when it isn't a usable answer.
  */
-export function normalizeAnalysis(raw: unknown): AnalysisResult | null {
+export function normalizeAnalysis(raw: unknown, avoidsContact = false): AnalysisResult | null {
   if (!isRecord(raw) || !Array.isArray(raw.safe) || !Array.isArray(raw.caution)) return null;
 
   const rows = [
     ...raw.safe.map((row) => ({ row, listedAsSafe: true })),
     ...raw.caution.map((row) => ({ row, listedAsSafe: false })),
   ];
-  const items = matchDuplicates(rows.map(({ row, listedAsSafe }, i) => normalizeItem(row, listedAsSafe, i + 1)));
+  const items = matchDuplicates(rows.map(({ row, listedAsSafe }, i) => normalizeItem(row, listedAsSafe, i + 1, avoidsContact)));
 
   // Items are renumbered, so menuOrder has to be translated. If the original
   // ids are missing or repeated we can't tell which dish it means, so drop it.
@@ -321,14 +316,17 @@ export const analyzeMenuPhotos = async (
   } catch {
     // Handled below: null is not a usable answer.
   }
-  const results = normalizeAnalysis(parsed);
+  const results = normalizeAnalysis(parsed, crossContactSeverity(profile) <= 2 || written(profile.crossContaminationNotes) !== "");
   if (!results) throw new Error("We couldn't read that menu properly. Try again, or take a clearer photo.");
   if (!results.safe.length && !results.caution.length)
     throw new Error("We couldn't find a menu in that photo. Make sure the menu is clear and fills the frame.");
   // A menu order that lists more dishes than were rated means some were left out.
   const order = isRecord(parsed) && Array.isArray(parsed.menuOrder) ? parsed.menuOrder.filter(isRecord) : [];
   const listed = new Set(order.filter((entry) => entry.type === "item").map((entry) => String(entry.id)));
-  if (listed.size > results.safe.length + results.caution.length)
+  const rated = isRecord(parsed) ? [parsed.safe, parsed.caution].flat().map((row) => (isRecord(row) ? row.id : undefined)) : [];
+  const ids = new Set(rated.map(String));
+  const missing = rated.every((id) => id != null) ? [...listed].some((id) => !ids.has(id)) : listed.size > rated.length;
+  if (missing)
     throw new Error("Some dishes on this menu weren't rated. Try again, or scan fewer pages at a time.");
   return { ...results, note, checkedFor: describeProfile(profile) };
 };

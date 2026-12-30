@@ -3,8 +3,8 @@ import { useBlocker } from "react-router";
 import { X, Plus, Trash2, Edit2, Bold, Eye, EyeOff } from "lucide-react";
 import { useApp, type CardSection } from "../store";
 import {
+  checkSection,
   editCardSection,
-  foodsLeftOff,
   getCardSections,
   isCustomSection,
   isOutOfDate,
@@ -13,6 +13,7 @@ import {
   newCustomSectionId,
   parseFoods,
   toggleCardSection,
+  unreadable,
 } from "../lib/allergyCard";
 import { availableLanguages } from "../onboardingData";
 import { useDialog } from "../hooks/useDialog";
@@ -74,6 +75,9 @@ export function EditCardPage() {
     }
   };
 
+  /** The profile as it would be if they saved now. */
+  const draft = { ...profile, cardSettings: sections };
+
   /** The sections, including whatever is still being typed. */
   const currentSections = (): CardSection[] => {
     if (!editingSection) return sections;
@@ -81,7 +85,7 @@ export function EditCardPage() {
       editingSection === "safe-foods"
         ? [...new Set([...safeFoodTagsDraft, ...parseFoods(safeFoodInput)])].join(", ")
         : editingContent;
-    return sections.map((s) => (s.id === editingSection ? editCardSection(s, content, profile) : s));
+    return sections.map((s) => (s.id === editingSection ? editCardSection(s, content, draft) : s));
   };
 
   const handleSaveEdit = () => {
@@ -192,8 +196,8 @@ export function EditCardPage() {
   const updateSection = (updated: CardSection) =>
     setSections(sections.map((s) => (s.id === updated.id ? updated : s)));
 
-  const leftOff = (section: CardSection) =>
-    foodsLeftOff(section.content, { ...profile, cardSettings: sections });
+  const foods = checkSection(sections.find((s) => s.id === "safe-foods")!, draft);
+  const unread = unreadable(draft).map((text) => `“${text}”`).join(", ");
 
   // Numbered so two custom sections can be told apart.
   const customIds = sections.filter((s) => isCustomSection(s.id)).map((s) => s.id);
@@ -474,9 +478,15 @@ export function EditCardPage() {
                         </p>
                       )}
 
-                      {section.id === "safe-foods" && leftOff(section).length > 0 && (
+                      {section.id === "safe-foods" && foods.avoided.length > 0 && (
                         <p className="text-[13px] text-[#6b5530]">
-                          Left off the card because you avoid them: {leftOff(section).join(", ")}
+                          Left off the card because you avoid them or they usually contain gluten: {foods.avoided.join(", ")}
+                        </p>
+                      )}
+                      {section.id === "safe-foods" && unread && (foods.unsure.length > 0 || !section.content) && (
+                        <p className="text-[13px] text-[#6b5530]">
+                          We can't tell which foods {unread} rules out, so we left our suggestions off the card.
+                          Tap Edit text and add foods you know you can eat.
                         </p>
                       )}
 

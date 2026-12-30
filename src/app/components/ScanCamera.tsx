@@ -3,6 +3,7 @@ import { Image, X, Camera, ArrowLeft } from "lucide-react";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useGoBack } from "../hooks/useGoBack";
 import { useApp } from "../store";
+import { readPhotos, unreadMessage } from "../lib/analyzeMenu";
 
 type PermState = "idle" | "requesting" | "granted" | "denied";
 
@@ -24,7 +25,8 @@ function objectCoverCrop(
 export function ScanCamera() {
   const nav = useNavigate();
   const goBack = useGoBack("/profile");
-  const { waitingScan: scanDraft } = useApp();
+  const { missedScan: scanDraft, setScanDrafts } = useApp();
+  const [unread, setUnread] = useState(0);
   const [photos, setPhotos] = useState<string[]>([]);
   const [perm, setPerm] = useState<PermState>("idle");
 
@@ -107,17 +109,9 @@ export function ScanCamera() {
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
-    const dataUrls = await Promise.all(
-      Array.from(files).map(
-        (f) =>
-          new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
-            reader.readAsDataURL(f);
-          }),
-      ),
-    );
-    setPhotos((prev) => [...prev, ...dataUrls]);
+    const { photos: added, failed } = await readPhotos(Array.from(files));
+    setUnread(failed);
+    setPhotos((prev) => [...prev, ...added]);
     e.target.value = "";
   };
 
@@ -151,13 +145,15 @@ export function ScanCamera() {
               ? "Your last menu is still being checked."
               : "Your last menu has been checked."}
           <button
-            onClick={() => nav("/scan/review", { state: { draftId: scanDraft.id, photos: scanDraft.photos } })}
+            onClick={() => nav("/scan/review", { state: { draftId: scanDraft.id } })}
             className="block min-h-11 text-[13px] underline font-medium"
           >
             {scanDraft.error || scanDraft.loading ? "Open that scan" : "See the results"}
           </button>
         </div>
       )}
+
+      {unread > 0 && <p role="alert" className="shrink-0 px-4 py-2 text-[13px] bg-red-50 text-red-800">{unreadMessage(unread)}</p>}
 
       <div ref={viewportRef} className="flex-1 relative overflow-hidden">
         <video
@@ -243,7 +239,7 @@ export function ScanCamera() {
         {photos.length > 0 && (
           <div className="absolute bottom-32 inset-x-0 px-6 pt-2 flex gap-2 overflow-x-auto z-30">
             {photos.map((photo, i) => (
-              <div key={photo} className="relative shrink-0">
+              <div key={i} className="relative shrink-0">
                 <div className="w-14 h-14 rounded-lg border border-white/20 overflow-hidden">
                   <img
                     src={photo}
@@ -284,7 +280,11 @@ export function ScanCamera() {
             {photos.length > 0 && (
               <button
                 onClick={() =>
-                  nav("/scan/review", { state: { photos } })
+{
+                  const draftId = `draft-${Date.now()}`;
+                  setScanDrafts((prev) => [...prev, { id: draftId, photos, note: "", loading: false, error: null }]);
+                  nav("/scan/review", { state: { draftId } });
+                }
                 }
                 className="absolute right-0 min-h-12 max-w-[calc(50%-2.5rem)] px-5 leading-tight rounded-full bg-[#525a3f] flex items-center justify-center text-white text-[14px] font-semibold active:scale-95 transition-transform"
               >

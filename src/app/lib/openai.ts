@@ -1,4 +1,5 @@
 function messageForStatus(status: number): string {
+  if (status === 400) return "The AI service couldn't use that. If you added photos, try retaking them or using JPG or PNG files.";
   if (status === 401 || status === 403) return "The AI service rejected this app's access key. Scanning and chat are unavailable for now.";
   if (status === 413) return "Those photos are too large to send. Try fewer photos.";
   if (status === 429) return "The AI service is busy or over its limit. Wait a minute and try again.";

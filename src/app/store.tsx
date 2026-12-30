@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, useContext, useState, useEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { isSampleScan } from "./lib/analyzeMenu";
 
 export interface CardSection {
@@ -75,6 +75,7 @@ export interface ScanDraft {
   results?: unknown;
   /** When its last scan started. */
   startedAt?: number;
+  endedAt?: number;
   /** The results have been on screen, so they aren't waiting to be seen. */
   opened?: boolean;
 }
@@ -102,6 +103,7 @@ interface PersistedState {
   onboardingComplete: boolean;
   cardLanguage: string;
   trips: Trip[];
+  scanHistory?: ScanHistoryEntry[];
 }
 
 function migrateProfile(raw: unknown): UserProfile {
@@ -158,10 +160,18 @@ function loadAccountSnapshot(): PersistedState | null {
       onboardingComplete: parsed.onboardingComplete ?? true,
       cardLanguage: parsed.cardLanguage ?? "en",
       trips: parsed.trips ?? [],
+      scanHistory: parsed.scanHistory,
     };
   } catch {
     return null;
   }
+}
+
+function loadHistory(): ScanHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(SCAN_HISTORY_KEY);
+    return raw ? (JSON.parse(raw) as ScanHistoryEntry[]).filter((entry) => !isSampleScan(entry.results)) : [];
+  } catch { return []; }
 }
 
 interface AppState {
@@ -176,7 +186,9 @@ interface AppState {
   addTrip: (trip: Trip) => void;
   updateTrip: (id: string, updates: Partial<Trip>) => void;
   deleteTrip: (id: string) => void;
-  signOut: () => void;
+  /** False if the user chose to stay signed in. */
+  signOut: () => boolean;
+  hasDraft: (id: string) => boolean;
   restoreAccount: () => boolean;
   lastScanResults: unknown | null;
   setLastScanResults: (r: unknown | null) => void;
@@ -184,6 +196,7 @@ interface AppState {
   setScanDrafts: Dispatch<SetStateAction<ScanDraft[]>>;
   /** The newest scan, if it is running, failed, or finished without being opened. */
   waitingScan: ScanDraft | null;
+  missedScan: ScanDraft | null;
   scanHistory: ScanHistoryEntry[];
   addScanHistory: (entry: ScanHistoryEntry) => void;
 }
@@ -202,13 +215,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [scanDrafts, setScanDrafts] = useState<ScanDraft[]>([]);
   const newestScan = scanDrafts.filter((d) => d.startedAt).sort((a, b) => b.startedAt! - a.startedAt!)[0];
   const waitingScan = newestScan && !newestScan.opened ? newestScan : null;
+  /** An older scan that ended after the newest one began, so nobody has seen how. */
+  const missedScan = waitingScan ?? scanDrafts.find((d) => !d.opened && d.endedAt && newestScan && d.endedAt > newestScan.startedAt!) ?? null;
 
-  const [scanHistory, _setScanHistory] = useState<ScanHistoryEntry[]>(() => {
-    try {
-      const raw = localStorage.getItem(SCAN_HISTORY_KEY);
-      return raw ? (JSON.parse(raw) as ScanHistoryEntry[]).filter((entry) => !isSampleScan(entry.results)) : [];
-    } catch { return []; }
-  });
+  const [scanHistory, _setScanHistory] = useState<ScanHistoryEntry[]>(loadHistory);
+  const draftsRef = useRef(scanDrafts);
+  draftsRef.current = scanDrafts;
+  const hasDraft = (id: string) => draftsRef.current.some((d) => d.id === id);
+
+  // Another tab saved something. Without this, this tab's next save would undo it.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SCAN_HISTORY_KEY) _setScanHistory(loadHistory());
+      if (e.key !== STORAGE_KEY) return;
+      const s = loadState();
+      _setProfile(s.profile); _setOnboardingComplete(s.onboardingComplete); _setCardLanguage(s.cardLanguage); _setTrips(s.trips);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   const addScanHistory = (entry: ScanHistoryEntry) => {
     _setScanHistory((prev) => {
@@ -241,16 +266,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     _setTrips((prev) => prev.filter((trip) => trip.id !== id));
 
   const signOut = () => {
-    localStorage.setItem(
-      ACCOUNT_SNAPSHOT_KEY,
-      JSON.stringify({ profile, onboardingComplete, cardLanguage, trips }),
-    );
+    // Already signed out: saving now would replace the account with an empty one.
+    if (onboardingComplete || trips.length || JSON.stringify(profile) !== JSON.stringify(DEFAULT_PROFILE)) {
+      try {
+        localStorage.setItem(ACCOUNT_SNAPSHOT_KEY, JSON.stringify({ profile, onboardingComplete, cardLanguage, trips, scanHistory }));
+      } catch {
+        if (!window.confirm("This device can't save your account, so you won't be able to sign back in to it. Sign out anyway?")) return false;
+      }
+    }
+    try { localStorage.removeItem(SCAN_HISTORY_KEY); } catch {}
+    _setScanHistory([]);
     _setProfile(DEFAULT_PROFILE);
     _setOnboardingComplete(false);
     _setCardLanguage("en");
     _setTrips([]);
     setLastScanResults(null);
     setScanDrafts([]);
+    return true;
   };
 
   const restoreAccount = () => {
@@ -260,6 +292,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     _setOnboardingComplete(snapshot.onboardingComplete);
     _setCardLanguage(snapshot.cardLanguage);
     _setTrips(snapshot.trips);
+    // Accounts saved by older versions have no history of their own. Leave what's there.
+    if (snapshot.scanHistory) {
+      _setScanHistory(snapshot.scanHistory);
+      try { localStorage.setItem(SCAN_HISTORY_KEY, JSON.stringify(snapshot.scanHistory)); } catch {}
+    }
     return true;
   };
 
@@ -278,6 +315,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updateTrip,
         deleteTrip,
         signOut,
+        hasDraft,
+        missedScan,
         restoreAccount,
         lastScanResults,
         setLastScanResults,

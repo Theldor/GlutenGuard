@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { X, Copy, Check, ChevronDown, Edit2 } from "lucide-react";
 import { useApp } from "../store";
 import { useGoBack } from "../hooks/useGoBack";
-import { cardAsText, getCardSections, isOutOfDate, translations } from "../lib/allergyCard";
+import { cardAsText, getCardSections, isOutOfDate, needsFoodChoice, translations } from "../lib/allergyCard";
 import { AllergyCardBody } from "./AllergyCardBody";
 
 export function AllergyCard({ onClose }: { onClose?: () => void } = {}) {
@@ -71,6 +71,15 @@ export function AllergyCard({ onClose }: { onClose?: () => void } = {}) {
           Your answers changed after you edited this card.{" "}
           <button onClick={openEditor} className="text-[13px] underline font-medium text-[#525a3f]">
             Check your wording
+          </button>
+        </p>
+      )}
+
+      {needsFoodChoice(profile) && (
+        <p className="bg-[#FFF8ED] border border-[#E8D5B0] rounded-lg p-3 mb-3 text-[13px] text-[#6b5530]">
+          We couldn't check your safe foods against everything you wrote, so they aren't on this card.{" "}
+          <button onClick={openEditor} className="text-[13px] underline font-medium text-[#525a3f]">
+            Choose foods you can eat
           </button>
         </p>
       )}

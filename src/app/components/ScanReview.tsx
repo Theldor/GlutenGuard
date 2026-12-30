@@ -1,8 +1,8 @@
 import { useNavigate, useLocation } from "react-router";
 import { X, Plus, Loader2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BottomTabs } from "./BottomTabs";
-import { analyzeMenuPhotos, toDataURL } from "@/app/lib/analyzeMenu";
+import { analyzeMenuPhotos, readPhotos, unreadMessage } from "@/app/lib/analyzeMenu";
 import { useGoBack } from "../hooks/useGoBack";
 import { useApp, type ScanDraft } from "../store";
 
@@ -10,12 +10,13 @@ export function ScanReview() {
   const nav = useNavigate();
   const backToCamera = useGoBack("/scan");
   const location = useLocation();
-  const { profile, addScanHistory, setLastScanResults, scanDrafts, setScanDrafts } = useApp();
+  const { profile, addScanHistory, setLastScanResults, scanDrafts, setScanDrafts, hasDraft } = useApp();
+  const [adding, setAdding] = useState(0);
   const addRef = useRef<HTMLInputElement>(null);
 
   // Coming back to this screen finds its draft again. New photos start a new one.
   const id: string = location.state?.draftId ?? location.key;
-  const blank: ScanDraft = { id, photos: location.state?.photos ?? [], note: "", loading: false, error: null };
+  const blank: ScanDraft = { id, photos: location.state?.photos ?? [], note: location.state?.note ?? "", loading: false, error: null };
   const { photos, note, loading, error, results, opened } = scanDrafts.find((d) => d.id === id) ?? blank;
   const update = (change: (draft: ScanDraft) => Partial<ScanDraft>) =>
     setScanDrafts((prev) => {
@@ -24,12 +25,24 @@ export function ScanReview() {
     });
   /** Reports how a scan ended, unless signing out has cleared it. */
   const finish = (outcome: Partial<ScanDraft>) =>
-    setScanDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, loading: false, ...outcome } : d)));
+    setScanDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, loading: false, endedAt: Date.now(), ...outcome } : d)));
 
   // Runs only while this screen is open, so a finished scan doesn't pull anyone back to it.
   useEffect(() => {
-    if (results && !opened) nav("/scan/results", { replace: true, state: { results, fromReview: true } });
+    // If they just tapped away, leave it waiting instead of replacing the page they chose.
+    if (results && !opened && window.location.hash.startsWith("#/scan/review")) nav("/scan/results", { replace: true, state: { results, fromReview: true } });
   }, [results]);
+
+  // Kept with this page in the browser's history, so a reload brings it back. Too big for some browsers.
+  const keep = () => {
+    if (window.history.state?.key !== location.key) return;
+    try { window.history.replaceState({ ...window.history.state, usr: { draftId: id, photos, note } }, ""); } catch {}
+  };
+  useEffect(keep, [photos]);
+  useEffect(() => {
+    const t = setTimeout(keep, 300);
+    return () => clearTimeout(t);
+  }, [note]);
 
   const close = () => {
     setScanDrafts((prev) => prev.filter((d) => d.id !== id)); // leaves any other scan alone
@@ -39,8 +52,10 @@ export function ScanReview() {
   const handleAdd = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    const urls = await Promise.all(files.map(toDataURL));
-    update((draft) => ({ photos: [...draft.photos, ...urls] }));
+    setAdding((n) => n + 1);
+    const { photos: added, failed } = await readPhotos(files);
+    setAdding((n) => n - 1);
+    update((draft) => ({ photos: [...draft.photos, ...added], error: failed ? unreadMessage(failed) : null }));
     e.target.value = "";
   };
 
@@ -49,11 +64,12 @@ export function ScanReview() {
   };
 
   const handleAnalyze = async () => {
-    if (!photos.length || loading) return;
+    if (!photos.length || loading || adding) return;
     update(() => ({ loading: true, error: null, results: undefined, opened: false, startedAt: Date.now() }));
     setLastScanResults(null); // so the Scan tab can't open an older menu as if it were this one
     try {
       const results = await analyzeMenuPhotos(photos, note.trim(), profile);
+      if (!hasDraft(id)) return; // signed out while it ran
       // Saved here rather than on the results screen, so a refresh can't save it twice.
       addScanHistory({
         id: `scan-${Date.now()}`,
@@ -122,7 +138,7 @@ export function ScanReview() {
         ) : (
           <div className="px-4 pt-4 grid grid-cols-2 gap-3 mb-6">
             {photos.map((photo, index) => (
-              <div key={photo} className="relative aspect-[4/3] bg-[#fcf5e9] rounded-lg border border-[#dbcdbd] overflow-hidden">
+              <div key={index} className="relative aspect-[4/3] bg-[#fcf5e9] rounded-lg border border-[#dbcdbd] overflow-hidden">
                 <img 
                   src={photo} 
                   alt={`Menu photo ${index + 1}`}
@@ -187,7 +203,7 @@ export function ScanReview() {
           )}
           <button
             onClick={handleAnalyze}
-            disabled={loading}
+            disabled={loading || adding > 0}
             className="w-full py-3 rounded-lg bg-[#525a3f] flex items-center justify-center gap-2 text-white text-[15px] active:scale-95 transition-transform disabled:opacity-70 disabled:scale-100"
             style={{ fontWeight: 500 }}
           >
