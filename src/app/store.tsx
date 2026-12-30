@@ -287,12 +287,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Older versions left a copy behind, though. If all of it is in this account, it is this person's.
       const other = loadAccountSnapshot();
       const theirs = other ? [...other.trips, ...(other.scanHistory ?? [])] : [];
-      const kept = [...trips, ...scanHistory].map((x) => x.id);
-      const isSamePerson =
-        JSON.stringify(other?.profile) === JSON.stringify(profile) ||
+      const kept = [...trips, ...scanHistory];
+      const isOwn =
+        // Two people can give the same answers, so what they saved has to match too.
+        (JSON.stringify(other?.profile) === JSON.stringify(profile) &&
+          theirs.every((x) => kept.some((k) => JSON.stringify(k) === JSON.stringify(x)))) ||
         // A name alone isn't proof, and everyone gets the sample trips, "1" and "2".
-        (profile.name && other?.profile.name === profile.name && theirs.some((x) => !["1", "2"].includes(x.id)));
-      const isOwn = isSamePerson && theirs.every((x) => kept.includes(x.id));
+        (profile.name && other?.profile.name === profile.name &&
+          theirs.some((x) => !["1", "2"].includes(x.id)) &&
+          theirs.every((x) => kept.some((k) => k.id === x.id)));
       if (other && !isOwn && !window.confirm(`This device can only keep one signed-out account. Signing out will replace the one saved for ${other.profile.name || "someone else"}. Sign out anyway?`)) return false;
       try {
         localStorage.setItem(ACCOUNT_SNAPSHOT_KEY, JSON.stringify({ profile, onboardingComplete, cardLanguage, trips, scanHistory }));
