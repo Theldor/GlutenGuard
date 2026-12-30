@@ -4,6 +4,7 @@ import { CreditCard, Settings, HelpCircle, LogOut, CheckCircle, AlertCircle, Ale
 import { useNavigate } from "react-router";
 import { useState, type KeyboardEvent } from "react";
 import { useKeyboardOffset } from "../hooks/useKeyboardOffset";
+import { parseFoods } from "../lib/allergyCard";
 import { medicalConditions, questions } from "../onboardingData";
 
 const symptomLabels = ["Rarely", "Sometimes", "Always", "Severely"];
@@ -113,7 +114,7 @@ export function Profile() {
             
             {showRestrictions && (
               <div className="px-4 pb-4 border-t border-[#dbcdbd]">
-                {/* Primary condition — onboarding step 2 */}
+                {/* Primary condition: questions[3] */}
                 <div className="bg-[#fcf5e9] border border-[#dbcdbd] rounded-2xl p-4 mb-3 mt-3">
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -132,7 +133,7 @@ export function Profile() {
                           {badge.label}
                         </div>
                       )}
-                      <button onClick={() => setEditStep(2)} className="p-1">
+                      <button onClick={() => setEditStep(3)} aria-label="Edit primary conditions" className="p-1">
                         <Edit2 size={16} className="text-[#423424]" />
                       </button>
                     </div>
@@ -153,7 +154,7 @@ export function Profile() {
                   )}
                 </div>
 
-                {/* Reaction severity — onboarding step 3 */}
+                {/* Reaction severity: questions[4] */}
                 <div className="bg-[#fcf5e9] border border-[#dbcdbd] rounded-2xl p-4 mt-3">
                   <div className="flex items-center justify-between">
                     <div>
@@ -162,13 +163,13 @@ export function Profile() {
                         {profile.symptomatic >= 0 ? symptomLabels[sympIdx] : "Not set"}
                       </p>
                     </div>
-                    <button onClick={() => setEditStep(3)} className="p-2">
+                    <button onClick={() => setEditStep(4)} aria-label="Edit reaction severity" className="p-2">
                       <Edit2 size={16} className="text-[#423424]" />
                     </button>
                   </div>
                 </div>
 
-                {/* Cross-contamination strictness — onboarding step 5 */}
+                {/* Cross-contamination strictness: questions[5] */}
                 <div className="bg-[#fcf5e9] border border-[#dbcdbd] rounded-2xl p-4 mt-3">
                   <div className="flex items-center justify-between">
                     <div>
@@ -179,7 +180,7 @@ export function Profile() {
                           : "Not set"}
                       </p>
                     </div>
-                    <button onClick={() => setEditStep(4)} className="p-2">
+                    <button onClick={() => setEditStep(5)} aria-label="Edit cross-contact strictness" className="p-2">
                       <Edit2 size={16} className="text-[#423424]" />
                     </button>
                   </div>
@@ -363,33 +364,20 @@ function BlockListModal({
   const [tags, setTags] = useState<string[]>([...existing]);
   const [input, setInput] = useState("");
 
-  const addTags = (words: string[]) => {
-    setTags((prev) => {
-      const next = [...prev];
-      words.forEach((w) => {
-        const normalized = w.trim().replace(/,+$/, "");
-        if (normalized && !next.includes(normalized)) next.push(normalized);
-      });
-      return next;
-    });
-  };
+  const addTags = (list: string) => setTags((prev) => [...new Set([...prev, ...parseFoods(list)])]);
 
+  // A comma or Enter ends an ingredient. A space doesn't, so "soy sauce" stays whole.
   const handleInputChange = (value: string) => {
-    const hasWhitespace = /\s/.test(value);
-    if (!hasWhitespace) { setInput(value); return; }
-    const trailingSpace = /\s$/.test(value);
-    const parts = value.split(/\s+/);
-    const completed = trailingSpace ? parts : parts.slice(0, -1);
-    const remainder = trailingSpace ? "" : (parts[parts.length - 1] ?? "");
-    addTags(completed.filter(Boolean));
-    setInput(remainder);
+    const lastComma = value.lastIndexOf(",");
+    if (lastComma >= 0) addTags(value.slice(0, lastComma));
+    setInput(value.slice(lastComma + 1));
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      const trimmed = input.trim();
-      if (trimmed) { addTags([trimmed]); setInput(""); }
+      addTags(input);
+      setInput("");
     }
     if (e.key === "Backspace" && input === "" && tags.length > 0) {
       setTags((prev) => prev.slice(0, -1));
@@ -404,7 +392,7 @@ function BlockListModal({
           <h3 className="text-[17px] text-[#100d09]" style={{ fontWeight: 600 }}>
             Ingredients I cannot eat
           </h3>
-          <button onClick={onClose} className="p-1">
+          <button onClick={onClose} aria-label="Close" className="p-1">
             <X size={20} className="text-[#423424]" />
           </button>
         </div>
@@ -412,7 +400,7 @@ function BlockListModal({
         {/* Body */}
         <div className="flex-1 overflow-auto px-5 py-4">
           <p className="text-[13px] text-[#846848] mb-4 leading-relaxed">
-            Type an ingredient and press space or Enter to add it as a tag.
+            Type an ingredient, then a comma or Enter to add it. These also appear on your allergy card.
           </p>
 
           {/* Tags */}
@@ -442,8 +430,9 @@ function BlockListModal({
             value={input}
             onChange={(e) => handleInputChange(e.target.value)}
             onKeyDown={handleKeyDown}
-              className="w-full p-3 border border-[#dbcdbd] rounded-lg text-[16px] text-[#100d09] focus:border-[#525a3f] focus:outline-none"
-            placeholder="Type ingredient then space…"
+            className="w-full p-3 border border-[#dbcdbd] rounded-lg text-[16px] text-[#100d09] placeholder:text-[#6b5530] focus:border-[#525a3f] focus:outline-none"
+            aria-label="Add an ingredient"
+            placeholder="Type an ingredient, then press Enter"
             autoFocus
           />
         </div>
@@ -451,7 +440,7 @@ function BlockListModal({
         {/* Footer */}
         <div className="px-5 pb-6 pt-4 border-t border-[#dbcdbd] flex gap-3">
           <button
-            onClick={() => onSave(tags)}
+            onClick={() => onSave([...new Set([...tags, ...parseFoods(input)])])}
             className="flex-1 py-3.5 bg-[#525a3f] text-white rounded-lg text-[15px]"
             style={{ fontWeight: 500 }}
           >

@@ -12,11 +12,14 @@ const tabs = [
 export function BottomTabs() {
   const nav = useNavigate();
   const loc = useLocation();
-  const { lastScanResults } = useApp();
+  const { lastScanResults, waitingScan } = useApp();
 
   const handleTab = (path: string) => {
-    if (path === "/scan" && lastScanResults) {
-      nav("/scan/results", { state: { results: lastScanResults } });
+    const latestScan = waitingScan?.results ?? lastScanResults;
+    if (path === "/scan" && latestScan) {
+      // Already on screen, so opening it again would only add a Back step.
+      if (!waitingScan?.results && loc.pathname === "/scan/results" && loc.state?.results && !loc.state.fromHistory) return;
+      nav("/scan/results", { state: { results: latestScan } });
     } else {
       nav(path);
     }
@@ -30,7 +33,7 @@ export function BottomTabs() {
           <button
             key={t.path}
             onClick={() => handleTab(t.path)}
-            className={`flex flex-col items-center gap-0.5 px-4 py-1 ${active ? "text-[#525a3f]" : "text-[#846848]"}`}
+            className={`flex flex-col items-center gap-0.5 flex-1 min-w-0 py-1 ${active ? "text-[#525a3f]" : "text-[#846848]"}`}
           >
             <t.icon size={22} />
             <span className="text-[11px]">{t.label}</span>

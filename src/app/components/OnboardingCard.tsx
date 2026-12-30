@@ -1,6 +1,8 @@
 import { useNavigate } from "react-router";
 import { useApp } from "../store";
 import { ArrowLeft } from "lucide-react";
+import { questions } from "../onboardingData";
+import { AllergyCardBody } from "./AllergyCardBody";
 
 const symptomLabels = ["Rarely", "Sometimes", "Always", "Severely"];
 const symptomColors = ["#6d7854", "#fac905", "#c8a104", "#DA1E28"];
@@ -8,15 +10,17 @@ const symptomColors = ["#6d7854", "#fac905", "#c8a104", "#DA1E28"];
 export function OnboardingCard() {
   const nav = useNavigate();
   const { profile, setOnboardingComplete } = useApp();
-  const symptomLevel = Math.max(0, profile.symptomatic);
-  const color = symptomColors[symptomLevel];
+  const conditions = profile.condition.filter((c) => c !== "I'd rather not say");
+  const symptomLevel = profile.symptomatic;
+  const answered = symptomLevel >= 0;
+  const color = answered ? symptomColors[symptomLevel] : "#dbcdbd";
 
   const back = () => {
-    nav("/onboarding/4");
+    nav(`/onboarding/${questions.length}`);
   };
 
   return (
-    <div className="flex flex-col h-full bg-white px-6 pt-6">
+    <div className="flex flex-col h-full overflow-auto bg-white px-6 pt-6">
       {/* Back button */}
       <button
         onClick={back}
@@ -28,60 +32,43 @@ export function OnboardingCard() {
 
       <h2 className="text-[#100d09] mb-6">Here's your allergy card.</h2>
 
-      <div className="flex-1 overflow-auto">
+      {/* The minimum height keeps the card readable when large text fills the header. */}
+      <div className="flex-1 min-h-60 overflow-auto">
         <div className="rounded-xl border border-[#dbcdbd] overflow-hidden shadow-sm">
           <div className="h-2" style={{ background: color }} />
           <div className="p-5">
-            <p className="text-[#846848] text-[13px] mb-1">Name</p>
-            <p className="text-[#100d09] mb-4">{profile.name}</p>
+            {profile.name && (
+              <>
+                <p className="text-[#846848] text-[13px] mb-1">Name</p>
+                <p className="text-[#100d09] mb-4">{profile.name}</p>
+              </>
+            )}
 
-            <div className="flex gap-1 mb-4">
-              {[0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-2 flex-1 rounded-full"
-                  style={{ background: i <= symptomLevel ? color : "#dbcdbd" }}
-                />
-              ))}
-            </div>
-            <p className="text-[13px] text-[#846848] mb-4">
-              Symptomatic: {symptomLabels[symptomLevel]}
-            </p>
+            {conditions.length > 0 && (
+              <>
+                <p className="text-[#846848] text-[13px] mb-1">Gluten free because</p>
+                <p className="text-[#100d09] mb-4">{conditions.join(", ")}</p>
+              </>
+            )}
 
-            <p className="text-[#100d09] mb-3" style={{ fontWeight: 600 }}>
-              {profile.condition.length > 0
-                ? profile.condition.join(", ")
-                : "I have celiac disease"}
-            </p>
-            <p className="text-[#423424] text-[14px] mb-3">
-              I cannot eat anything containing wheat, barley, rye, or oats.
-              Cross-contamination is dangerous for me.
-            </p>
-
-            <p className="text-[#100d09] text-[14px] mb-1" style={{ fontWeight: 500 }}>
-              What I CAN eat:
-            </p>
-            <p className="text-[#423424] text-[14px]">
-              Rice, corn, potatoes, vegetables, fruit, meat, fish, eggs, dairy, beans
-            </p>
-
-            {profile.spokenLanguages && (
-              <div className="mt-4">
-                <p className="text-[#100d09] text-[14px] mb-1" style={{ fontWeight: 500 }}>
-                  Languages I speak:
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {profile.spokenLanguages.split(", ").filter(Boolean).map((lang) => (
-                    <span
-                      key={lang}
-                      className="px-2.5 py-1 bg-[#fcf5e9] rounded-full text-[13px] text-[#423424]"
-                    >
-                      {lang}
-                    </span>
+            {answered && (
+              <>
+                <div className="flex gap-1 mb-4">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="h-2 flex-1 rounded-full"
+                      style={{ background: i <= symptomLevel ? color : "#dbcdbd" }}
+                    />
                   ))}
                 </div>
-              </div>
+                <p className="text-[13px] text-[#846848] mb-4">
+                  Symptomatic: {symptomLabels[symptomLevel]}
+                </p>
+              </>
             )}
+
+            <AllergyCardBody profile={profile} lang="en" />
           </div>
         </div>
       </div>

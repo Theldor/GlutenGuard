@@ -82,8 +82,8 @@ export function buildSystemPrompt(profile: UserProfile): string {
   const context = getProfileContextForAI(profile);
 
   return [
-    "You are a celiac dining assistant for the GlutenGuard app.",
-    "You help users evaluate restaurant menus, identify safe dishes, and communicate dietary needs.",
+    "You are a celiac dining assistant for the Sterling app.",
+    "You help users evaluate restaurant menus, spot risky dishes, and communicate dietary needs.",
     "Be concise, empathetic, and safety-first in all recommendations.",
     "",
     context

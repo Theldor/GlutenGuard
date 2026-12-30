@@ -1,13 +1,17 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { isSampleScan } from "./lib/analyzeMenu";
 
 export interface CardSection {
   id: string;
   label: string;
   content: string;
-  fontSize: number;
   isBold: boolean;
   isVisible: boolean;
   isEditable: boolean;
+  /** Default wording this edit replaced. Undefined means the text is unedited. */
+  editedFrom?: string;
+  /** Default wording at the time the section was hidden. */
+  hiddenFrom?: string;
 }
 
 export interface UserProfile {
@@ -23,7 +27,11 @@ export interface UserProfile {
   additionalRestrictions: string[];
   customBlockedIngredients: string[];
   spokenLanguages?: string;
-  cardSections?: CardSection[];
+  /**
+   * Saved card edits. Older versions saved to `cardSections`, but the card never
+   * showed those edits, so they are ignored rather than suddenly applied.
+   */
+  cardSettings?: CardSection[];
 }
 
 type RiskLevel = "safe" | "caution";
@@ -51,10 +59,24 @@ export interface ScanHistoryEntry {
   scannedAt: string;
   restaurant: string;
   cuisine: string;
-  safeCount: number;
-  cautionCount: number;
-  avoidCount: number;
   results: unknown;
+}
+
+/**
+ * One visit to Review Photos. It lives here so leaving that screen doesn't lose
+ * the photos and note, or hide that a scan is running, finished or failed.
+ */
+export interface ScanDraft {
+  id: string;
+  photos: string[];
+  note: string;
+  loading: boolean;
+  error: string | null;
+  results?: unknown;
+  /** When its last scan started. */
+  startedAt?: number;
+  /** The results have been on screen, so they aren't waiting to be seen. */
+  opened?: boolean;
 }
 
 const STORAGE_KEY = "glutenguard_state";
@@ -158,6 +180,10 @@ interface AppState {
   restoreAccount: () => boolean;
   lastScanResults: unknown | null;
   setLastScanResults: (r: unknown | null) => void;
+  scanDrafts: ScanDraft[];
+  setScanDrafts: Dispatch<SetStateAction<ScanDraft[]>>;
+  /** The newest scan, if it is running, failed, or finished without being opened. */
+  waitingScan: ScanDraft | null;
   scanHistory: ScanHistoryEntry[];
   addScanHistory: (entry: ScanHistoryEntry) => void;
 }
@@ -173,11 +199,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cardLanguage, _setCardLanguage] = useState(initial.cardLanguage);
   const [trips, _setTrips] = useState<Trip[]>(initial.trips);
   const [lastScanResults, setLastScanResults] = useState<unknown | null>(null);
+  const [scanDrafts, setScanDrafts] = useState<ScanDraft[]>([]);
+  const newestScan = scanDrafts.filter((d) => d.startedAt).sort((a, b) => b.startedAt! - a.startedAt!)[0];
+  const waitingScan = newestScan && !newestScan.opened ? newestScan : null;
 
   const [scanHistory, _setScanHistory] = useState<ScanHistoryEntry[]>(() => {
     try {
       const raw = localStorage.getItem(SCAN_HISTORY_KEY);
-      return raw ? JSON.parse(raw) : [];
+      return raw ? (JSON.parse(raw) as ScanHistoryEntry[]).filter((entry) => !isSampleScan(entry.results)) : [];
     } catch { return []; }
   });
 
@@ -220,6 +249,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     _setOnboardingComplete(false);
     _setCardLanguage("en");
     _setTrips([]);
+    setLastScanResults(null);
+    setScanDrafts([]);
   };
 
   const restoreAccount = () => {
@@ -250,6 +281,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         restoreAccount,
         lastScanResults,
         setLastScanResults,
+        scanDrafts,
+        setScanDrafts,
+        waitingScan,
         scanHistory,
         addScanHistory,
       }}
